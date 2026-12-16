@@ -1,0 +1,10 @@
+[Unit]
+Description=AES67 measurement box: PTP client (slave-only) on eth0, hardware timestamps
+After=network-online.target
+Wants=network-online.target
+[Service]
+ExecStart=/usr/sbin/ptp4l -i eth0 -f /etc/linuxptp/aes67-slave.conf -m
+Restart=always
+RestartSec=2
+[Install]
+WantedBy=multi-user.target
