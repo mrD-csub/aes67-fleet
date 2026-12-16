@@ -1,0 +1,12 @@
+[Unit]
+Description=Disable offloads on Intel I210 (AES67)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/sbin/ethtool -K eth1 tx off rx off tso off gso off gro off lro off
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

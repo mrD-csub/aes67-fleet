@@ -1,0 +1,24 @@
+[Unit]
+StartLimitIntervalSec=0
+Description=AES67 RAVENNA ch0/1 to the PCM5122 DAC (aes67-bridge, fixed latency)
+After=aes67-daemon.service sound.target
+Requires=aes67-daemon.service
+Wants=sound.target
+
+[Service]
+Type=simple
+# Wait for a settled PTP clock first (20 s at jitter <= 200, gives up after 120 s): a cold-start alsaloop storms while PTP converges.
+ExecStartPre=/usr/bin/python3 /usr/local/bin/aes67-wait-ptp.py 20 200 120
+TimeoutStartSec=240
+ExecStart=/usr/local/bin/aes67-bridge -D 72 -s 60
+Restart=always
+CPUAffinity=1
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=70
+LimitMEMLOCK=infinity
+RestartSec=10
+LogRateLimitIntervalSec=10s
+LogRateLimitBurst=20
+
+[Install]
+WantedBy=multi-user.target

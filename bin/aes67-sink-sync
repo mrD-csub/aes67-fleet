@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""aes67-sink-sync: keep aes67-daemon sinks in step with their remote sources.
+
+Some senders (e.g. Merging VAD) change their stream (packet time, channels,
+SSRC) without bumping the SDP origin version, so the daemon's built-in
+auto_sinks_update never fires and the sink goes silent. This watcher matches
+each configured sink to the discovered remote source with the same session
+name (s=) and origin address (o=), and re-applies the sink with the source's
+current SDP whenever the two differ.
+
+After any update, touches --reload-request PATH (if given) so a root
+path unit can do a clean stack reload (aes67-stack-reload).
+
+Usage: aes67-sink-sync [--once] [--dry-run] [--interval SECONDS] [--url URL]
+                       [--reload-request PATH]
+"""
+import argparse
+import json
+import sys
+import time
+import urllib.request
+
+def log(msg):
+    print(msg, flush=True)
+
+def sdp_lines(sdp):
+    return [l.strip() for l in sdp.replace("\r", "").split("\n") if l.strip()]
+
+def sdp_key(sdp):
+    """(session name, origin address) identifying a stream across changes."""
+    name = addr = None
+    for l in sdp_lines(sdp):
+        if l.startswith("s=") and name is None:
+            name = l[2:]
+        elif l.startswith("o=") and addr is None:
+            parts = l[2:].split()
+            addr = parts[5] if len(parts) >= 6 else None
+    return (name, addr)
+
+def sdp_equal(a, b):
+    return sdp_lines(a) == sdp_lines(b)
+
+def plan_updates(sinks, sources):
+    """Return [(sink, new_sdp, old_summary, new_summary)] for sinks needing update."""
+    updates = []
+    for sink in sinks:
+        key = sdp_key(sink.get("sdp", ""))
+        if not key[0] or not key[1]:
+            continue
+        matches = [s for s in sources if sdp_key(s.get("sdp", "")) == key]
+        if not matches:
+            continue
+        # Most recently seen announcement wins: last_seen is seconds SINCE last seen, so smallest
+        src = min(matches, key=lambda s: s.get("last_seen", 0))
+        if not sdp_equal(sink["sdp"], src["sdp"]):
+            updates.append((sink, src["sdp"], summary(sink["sdp"]), summary(src["sdp"])))
+    return updates
+
+def summary(sdp):
+    keep = ("a=rtpmap", "a=ptime", "a=framecount", "c=")
+    seen = []
+    for l in sdp_lines(sdp):
+        if l.startswith(keep) and l not in seen:
+            seen.append(l)
+    return " ".join(seen)
+
+def api(base, path, body=None):
+    req = urllib.request.Request(base + path)
+    if body is not None:
+        req = urllib.request.Request(base + path, data=json.dumps(body).encode(),
+                                     method="PUT",
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=5) as r:
+        data = r.read()
+        return json.loads(data) if data.strip() else None
+
+def sync_once(base, dry_run, reload_request=None):
+    sinks = api(base, "/api/sinks").get("sinks", [])
+    sources = api(base, "/api/browse/sources/all").get("remote_sources", [])
+    for sink, new_sdp, old, new in plan_updates(sinks, sources):
+        log(f"sink {sink['id']} '{sink['name']}': source changed\n  was: {old}\n  now: {new}")
+        if dry_run:
+            log("  (dry run, not applied)")
+            continue
+        body = {k: sink[k] for k in ("name", "io", "delay", "use_sdp", "source",
+                                      "ignore_refclk_gmid", "map")}
+        body["sdp"] = new_sdp
+        api(base, f"/api/sink/{sink['id']}", body)
+        log(f"  sink {sink['id']} updated")
+        if reload_request:
+            with open(reload_request, "w") as f:
+                f.write(f"{time.time():.0f} sink {sink['id']}\n")
+            log(f"  requested stack reload ({reload_request})")
+    return len(sinks)
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--url", default="http://127.0.0.1:8080")
+    p.add_argument("--interval", type=float, default=3.0)
+    p.add_argument("--once", action="store_true")
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--reload-request", default=None)
+    a = p.parse_args()
+    log(f"aes67-sink-sync started (interval {a.interval}s, url {a.url})")
+    last_err = None
+    while True:
+        try:
+            n = sync_once(a.url, a.dry_run, a.reload_request)
+            if a.once:
+                log(f"checked {n} sink(s)")
+            last_err = None
+        except Exception as e:  # daemon restarting, etc.
+            if str(e) != last_err:
+                log(f"warning: {e}")
+                last_err = str(e)
+        if a.once:
+            return 0
+        time.sleep(a.interval)
+
+if __name__ == "__main__":
+    sys.exit(main())
