@@ -21,6 +21,11 @@ JITTER_WARN = 50          # us, driver tick jitter
 PHC_RMS_WARN = 1000       # ns, phc2sys rms
 REJ_RATE_WARN = 50        # hw timestamps rejected per second
 LOCAL_PTP_RMS_WARN = 1000 # ns, F's own ptp4l rms
+# For this long after a node boots (by the node's own uptime), only down/up/reboot/power alerts fire:
+# PTP lock, phc2sys step, bridge start and the hw timestamp rejections are all expected to settle.
+# A problem still present after the window alerts on the next sample.
+BOOT_GRACE = 180          # s
+NO_GM = "00-00-00-00-00-00-00-00"
 
 SCHEMA = """
 create table if not exists samples(
@@ -92,6 +97,18 @@ class Node:
 
     def check(self, s, now, alert):
         p = self.prev
+        settling = s["uptime"] is not None and s["uptime"] < BOOT_GRACE
+        if p and p["boot_id"] and s["boot_id"] != p["boot_id"]:
+            alert(self.name, "reboot", f"node rebooted (was up {p['uptime'] or 0:.0f} s, now up {s['uptime'] or 0:.0f} s)")
+        if s["throttled"] not in (None, "", "0x0"):
+            alert(self.name, "power", f"throttled={s['throttled']}")
+        if settling:
+            self.settling = True
+            return
+        if getattr(self, "settling", False):
+            self.settling = False
+            log(f"{self.name} settled after boot: ptp {s['ptp_status']}, jitter {s['jitter']}, "
+                f"phc rms {s['phc_rms']}, bridge {s['bridge_active']} lat {s['lat']} xruns {s['xruns']}")
         if s["ptp_status"] != "locked":
             alert(self.name, "ptp", f"PTP status {s['ptp_status']}")
         if s["bridge_active"] != "active":
@@ -100,12 +117,9 @@ class Node:
             alert(self.name, "jitter", f"tick jitter {s['jitter']} us")
         if s["phc_rms"] is not None and s["phc_rms"] > PHC_RMS_WARN:
             alert(self.name, "phc", f"phc2sys rms {s['phc_rms']} ns (max {s['phc_max']})")
-        if s["throttled"] not in (None, "", "0x0"):
-            alert(self.name, "power", f"throttled={s['throttled']}")
         if p:
-            if p["boot_id"] and s["boot_id"] != p["boot_id"]:
-                alert(self.name, "reboot", f"node rebooted (was up {p['uptime'] or 0:.0f} s, now up {s['uptime'] or 0:.0f} s)")
-            elif p["gmid"] and s["gmid"] and s["gmid"] != p["gmid"]:
+            if p["boot_id"] == s["boot_id"] and p["gmid"] and s["gmid"] and s["gmid"] != p["gmid"] \
+                    and NO_GM not in (p["gmid"], s["gmid"]):
                 alert(self.name, "gm", f"grandmaster changed {p['gmid']} -> {s['gmid']}")
             if p["boot_id"] == s["boot_id"]:
                 if None not in (p["rej"], s["rej"]) and s["rej"] >= p["rej"]:
