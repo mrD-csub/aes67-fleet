@@ -31,6 +31,9 @@ grep -E "tic_frame|ip_addr" /etc/daemon.conf
 # --- boot config: DAC overlay, Wi-Fi and Bluetooth off (as bCM)
 grep -q "^dtoverlay=hifiberry-dac" /boot/firmware/config.txt || printf '\n[all]\n# AES67 fleet: PCM5122 DAC, radios off\ndtparam=audio=on\ndtoverlay=hifiberry-dac\ndtoverlay=disable-wifi\ndtoverlay=disable-bt\n' >> /boot/firmware/config.txt
 tail -6 /boot/firmware/config.txt
+# --- keep the system log across reboots (Pi OS defaults to RAM only)
+install -D -m 644 units/journald-persistent.conf /etc/systemd/journald.conf.d/50-persistent.conf
+systemd-tmpfiles --create --prefix /var/log/journal; systemctl restart systemd-journald; journalctl --flush
 # --- enable
 systemctl daemon-reload
 systemctl enable aes67-bridge aes67-sink-sync aes67-stack-reload.path aes67-ksoftirqd-rt aes67-phc-sync i210-no-offload aes67-bridge-guard aes67-sink-guard
