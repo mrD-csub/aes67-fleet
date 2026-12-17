@@ -1,0 +1,5 @@
+[Unit]
+Description=Restart the AES67 ALSA bridge after the grandmaster's daily 05:00 PHC snap
+[Service]
+Type=oneshot
+ExecStart=/bin/systemctl restart aes67-bridge.service

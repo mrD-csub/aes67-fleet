@@ -1,0 +1,9 @@
+[Unit]
+Description=Restart the AES67 ALSA bridge after PTP changes or underrun storms (spawn-free v2)
+After=aes67-daemon.service aes67-bridge.service
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/aes67-bridge-guard.py
+Restart=always
+RestartSec=5
+[Install]
+WantedBy=multi-user.target

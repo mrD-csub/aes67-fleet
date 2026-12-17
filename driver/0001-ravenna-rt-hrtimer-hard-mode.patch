@@ -1,0 +1,18 @@
+diff --git a/driver/module_timer.c b/driver/module_timer.c
+index da8e388..4918083 100644
+--- a/driver/module_timer.c
++++ b/driver/module_timer.c
+@@ -76,8 +76,12 @@ static void __tasklet_hrtimer_trampoline(unsigned long data)
+ 	struct tasklet_hrtimer *ttimer = (void *)data;
+ 	enum hrtimer_restart restart;
+ 	restart = ttimer->function(&ttimer->timer);
++	/* Re-arm with the same mode used at init (HARD, and PINNED if
++	 * requested). hrtimer_restart() uses plain HRTIMER_MODE_ABS, which
++	 * triggers a WARN on PREEMPT_RT (is_hard mismatch) and drops pinning. */
+ 	if (restart != HRTIMER_NORESTART)
+-		hrtimer_restart(&ttimer->timer);
++		hrtimer_start_expires(&ttimer->timer,
++			(audio_cpu_affinity != -1 ? HRTIMER_MODE_ABS_PINNED : HRTIMER_MODE_ABS) | HRTIMER_MODE_HARD);
+ }
+ 
+ static void tasklet_hrtimer_init(struct tasklet_hrtimer *ttimer,

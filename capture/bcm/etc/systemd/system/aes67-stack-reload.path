@@ -1,0 +1,9 @@
+[Unit]
+Description=Watch for aes67-sink-sync reload requests
+
+[Path]
+PathModified=/run/aes67-sink-sync/reload-request
+Unit=aes67-stack-reload.service
+
+[Install]
+WantedBy=multi-user.target

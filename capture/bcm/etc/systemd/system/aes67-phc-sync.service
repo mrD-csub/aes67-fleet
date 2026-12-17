@@ -1,0 +1,19 @@
+[Unit]
+Description=i210 (eth1) RX hardware timestamps + PHC on CLOCK_REALTIME for RAVENNA PTP (driver patch 0003)
+After=network-online.target sys-subsystem-net-devices-eth1.device
+Wants=network-online.target
+Before=aes67-daemon.service
+
+[Service]
+# timestamp every received packet in hardware (HWTSTAMP_FILTER_ALL)
+ExecStartPre=/usr/sbin/hwstamp_ctl -i eth1 -r 1
+# keep the i210 clock on system time so the driver can convert stamps to its own clock
+# -u 160: log offset/jitter summary every 10 s
+# -S 0.001: step the PHC if it is >1 ms off (no RTC: system time jumps when NTP syncs after boot)
+ExecStart=/usr/sbin/phc2sys -s CLOCK_REALTIME -c eth1 -O 0 -R 16 -S 0.001 -u 160 -m -q
+Restart=always
+RestartSec=2
+CPUAffinity=1
+
+[Install]
+WantedBy=multi-user.target

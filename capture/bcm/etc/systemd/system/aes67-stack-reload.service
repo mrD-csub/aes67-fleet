@@ -1,0 +1,8 @@
+[Unit]
+Description=Clean reload of the AES67 receive stack after a sink re-apply
+After=aes67-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/aes67-stack-reload
+CPUAffinity=1

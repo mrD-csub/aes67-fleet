@@ -1,0 +1,21 @@
+[Unit]
+Description=Resync aes67-daemon sinks when remote source SDP changes (e.g. Merging VAD)
+After=aes67-daemon.service
+Wants=aes67-daemon.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+ExecStart=/usr/bin/python3 -I /usr/local/bin/aes67-sink-sync --interval 3 --reload-request /run/aes67-sink-sync/reload-request
+RuntimeDirectory=aes67-sink-sync
+RuntimeDirectoryPreserve=yes
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

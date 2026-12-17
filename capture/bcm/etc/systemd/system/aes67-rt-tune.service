@@ -1,0 +1,13 @@
+[Unit]
+Description=AES67 RT tuning (IRQ/CPU pinning, EEE off)
+After=aes67-daemon.service aes67-dac-bridge.service sys-subsystem-net-devices-eth1.device
+Wants=aes67-dac-bridge.service
+
+[Service]
+Type=oneshot
+ExecStartPre=/bin/sleep 5
+ExecStart=/usr/local/sbin/aes67-rt-tune
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=Reapply aes67 daemon sinks stuck in rtp_ssrc_error (a source restarted with a new SSRC)
+After=aes67-daemon.service
+Wants=aes67-daemon.service
+
+[Service]
+ExecStart=/usr/bin/python3 /usr/local/bin/aes67-sink-guard.py
+Restart=always
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=multi-user.target

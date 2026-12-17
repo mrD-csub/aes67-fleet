@@ -1,0 +1,245 @@
+--- a/driver/PTP.c
++++ b/driver/PTP.c
+@@ -56,6 +56,10 @@
+ #define REF_UNIT_SCALE (100000 / NS_2_REF_UNIT) // ref units per 100us: the servo gains were tuned for 100us units
+ #define PTP_WATCHDOG_ELAPSE		(2 * REF_UNITS_PER_SEC)	// we assume to receive at least one sync each 2s
+ 
++// Sync T2 source counters (module parameters, see module_interface.c)
++extern unsigned long ptp_hw_ts_used;
++extern unsigned long ptp_sw_ts_used;
++
+ // PTP Domain
+ #define PTPMASTER_ANNOUNCE_TIMEOUT	50000000 // [100ns]
+ 
+@@ -230,7 +234,7 @@
+ }
+ 
+ ///////////////////////////////////////////////////////////////////////////////
+-EDispatchResult process_PTP_packet(TClock_PTP* self, TUDPPacketBase* pUDPPacketBase, uint32_t ui32PacketSize)
++EDispatchResult process_PTP_packet(TClock_PTP* self, TUDPPacketBase* pUDPPacketBase, uint32_t ui32PacketSize, uint64_t ui64RxTimeNs)
+ {
+     TPTPPacketBase* pPTPPacketBase = (TPTPPacketBase*)pUDPPacketBase;
+ 	if(!self->m_bInitialized || !self->m_bAudioFrameTICTimerStarted)
+@@ -405,7 +409,16 @@
+             }
+             //######################################################
+ 
+-			get_clock_time(&ui64T2); // retrieve the packet arrival time (RTX clock domain).
++			if (ui64RxTimeNs != 0)
++			{ // NIC hardware RX timestamp, already converted to the ktime_get() domain (local patch 0003)
++				ui64T2 = ui64RxTimeNs;
++				ptp_hw_ts_used++;
++			}
++			else
++			{
++				get_clock_time(&ui64T2); // retrieve the packet arrival time (RTX clock domain).
++				ptp_sw_ts_used++;
++			}
+ 			ui64T2 /= NS_2_REF_UNIT; // [100ns]
+ 			/*if(!GetPTPTimeStamp(self->m_pEth_netfilter, &ui64T2)) // [100ns]	// retrieve the packet arrival time (RTX clock domain).
+ 			{
+--- a/driver/PTP.h
++++ b/driver/PTP.h
+@@ -153,7 +153,7 @@
+ 
+  void SetPTPMasterPortNumber(TClock_PTP* self, uint16_t usPTPMasterPortNumber);
+ 
+- EDispatchResult process_PTP_packet(TClock_PTP* self, TUDPPacketBase* pUDPPacketBase, uint32_t ui32PacketSize);
++ EDispatchResult process_PTP_packet(TClock_PTP* self, TUDPPacketBase* pUDPPacketBase, uint32_t ui32PacketSize, uint64_t ui64RxTimeNs); // ui64RxTimeNs: NIC RX time in ktime_get() ns, 0 if none
+ 
+  bool StartAudioFrameTICTimer(TClock_PTP* self, uint32_t ui32FrameSize, uint32_t ui32SamplingRate);
+  bool StopAudioFrameTICTimer(TClock_PTP* self);
+--- a/driver/module_interface.c
++++ b/driver/module_interface.c
+@@ -37,6 +37,7 @@
+ 
+ // netfilter (nf)
+ #include <linux/skbuff.h>
++#include <linux/timekeeping.h>
+ #include <linux/netfilter_ipv4.h> /*NF_IP_PRE_FIRST*/
+ #include <linux/netdevice.h>
+ 
+@@ -66,10 +67,49 @@
+ static struct nf_hook_ops nf_ho; // netfilter struct holding set of netfilter hook function options
+ static int hooked = 0;
+ 
++/* Local patch 0003: NIC hardware RX timestamps for PTP Sync (T2).
++ * Needs RX hardware timestamping enabled on the NIC (e.g. hwstamp_ctl -i eth1 -r 1)
++ * and its PHC kept on CLOCK_REALTIME (e.g. phc2sys -s CLOCK_REALTIME -c eth1 -O 0).
++ * The stamp is moved into the ktime_get() domain the driver uses; implausible
++ * stamps (PHC not synced) fall back to the software time taken in PTP.c. */
++static bool ptp_hw_ts = true;
++module_param(ptp_hw_ts, bool, 0644);
++MODULE_PARM_DESC(ptp_hw_ts, "Use NIC hardware RX timestamps for PTP Sync (default 1; 0 = software time)");
++unsigned long ptp_hw_ts_used = 0;
++module_param(ptp_hw_ts_used, ulong, 0444);
++MODULE_PARM_DESC(ptp_hw_ts_used, "PTP Sync packets timed with the NIC hardware timestamp");
++unsigned long ptp_sw_ts_used = 0;
++module_param(ptp_sw_ts_used, ulong, 0444);
++MODULE_PARM_DESC(ptp_sw_ts_used, "PTP Sync packets timed in software");
++static unsigned long ptp_hw_ts_rejected = 0;
++module_param(ptp_hw_ts_rejected, ulong, 0444);
++MODULE_PARM_DESC(ptp_hw_ts_rejected, "Packets whose hardware timestamp was implausible (PHC not synced?)");
++
++static uint64_t rx_hw_time_mono_ns(struct sk_buff *skb)
++{
++    ktime_t hw, mono;
++    s64 age;
++
++    if (!READ_ONCE(ptp_hw_ts))
++        return 0;
++    hw = skb_hwtstamps(skb)->hwtstamp;
++    if (hw == 0)
++        return 0;
++    mono = ktime_sub(hw, ktime_mono_to_real(0)); // PHC follows CLOCK_REALTIME -> monotonic
++    age = ktime_to_ns(ktime_sub(ktime_get(), mono));
++    if (age < -100000 || age > 5000000) // must have arrived between 5 ms ago and now (100 us slack)
++    {
++        ptp_hw_ts_rejected++;
++        return 0;
++    }
++    return (uint64_t)ktime_to_ns(mono);
++}
++
+ static unsigned int nf_hook_func(void *priv, struct sk_buff *skb, const struct nf_hook_state *state)
+ {
+     int err = 0, rc = 0;
+     struct iphdr *ip_header = NULL;
++    uint64_t rx_time_ns;
+     if (!skb)
+     {
+         printk(KERN_ALERT "sock buffer null\n");
+@@ -82,6 +122,8 @@
+         hooked = 1;
+     }
+     
++    rx_time_ns = rx_hw_time_mono_ns(skb); // before skb_linearize() may touch the skb
++
+     ip_header = (struct iphdr *)skb_network_header(skb);    //grab network header using accessor
+     if (!ip_header)
+     {
+@@ -111,10 +153,10 @@
+         dev_name = state->in->name;
+     }    
+     if (skb_mac_header(skb) == skb_network_header(skb)) {
+-        rc = nf_rx_packet(skb_network_header(skb) - ETH_HLEN, skb->len + ETH_HLEN, dev_name, 0);
++        rc = nf_rx_packet(skb_network_header(skb) - ETH_HLEN, skb->len + ETH_HLEN, dev_name, 0, rx_time_ns);
+     }
+     else {
+-        rc = nf_rx_packet(skb_mac_header(skb), skb->len + ETH_HLEN, dev_name, 1);
++        rc = nf_rx_packet(skb_mac_header(skb), skb->len + ETH_HLEN, dev_name, 1, rx_time_ns);
+     }
+ 
+     switch (rc)
+--- a/driver/module_main.c
++++ b/driver/module_main.c
+@@ -97,9 +97,9 @@
+     OnNewMessage(&man, (struct MT_ALSA_msg*)rx_msg);
+ }
+ 
+-int nf_rx_packet(void* packet, int packet_size, const char* ifname, int mac_header)
++int nf_rx_packet(void* packet, int packet_size, const char* ifname, int mac_header, uint64_t ui64RxTimeNs)
+ {
+-    return EtherTubeRxPacket(&man, packet, packet_size, ifname, mac_header);
++    return EtherTubeRxPacket(&man, packet, packet_size, ifname, mac_header, ui64RxTimeNs);
+ }
+ 
+ void nf_hook_fct(void* hook_fct, void* hook_struct)
+--- a/driver/module_main.h
++++ b/driver/module_main.h
+@@ -50,7 +50,7 @@
+ extern void nf_start(void);
+ extern void nf_stop(void);
+ 
+-extern int nf_rx_packet(void* packet, int packet_size, const char* ifname, int mac_header);
++extern int nf_rx_packet(void* packet, int packet_size, const char* ifname, int mac_header, uint64_t ui64RxTimeNs);
+ extern void nf_hook_fct(void* hook_fct, void* hook_struct);
+ 
+ extern void t_clock_timer(void* next, uint64_t now);
+--- a/driver/manager.c
++++ b/driver/manager.c
+@@ -643,13 +643,13 @@
+ }
+ 
+ //////////////////////////////////////////////////////////////////////////////////
+-int EtherTubeRxPacket(struct TManager* self, void* packet, int packet_size, const char* ifname, int mac_header)
++int EtherTubeRxPacket(struct TManager* self, void* packet, int packet_size, const char* ifname, int mac_header, uint64_t ui64RxTimeNs)
+ {
+     int i = 0;
+     int ret = 1;
+     for (i = 0; i < _MAX_NICS; i++)
+     {
+-        ret &= rx_packet(&self->m_EthernetFilter[i], packet, packet_size, ifname, mac_header);
++        ret &= rx_packet(&self->m_EthernetFilter[i], packet, packet_size, ifname, mac_header, ui64RxTimeNs);
+     }
+     return ret;
+ }
+@@ -1239,7 +1239,7 @@
+ // CEtherTubeAdviseSink
+ //////////////////////////////////////////////////////////////////////////////////
+ //////////////////////////////////////////////////////////////////////////////////
+-EDispatchResult DispatchPacket(struct TManager* self, void* pBuffer, uint32_t packetsize, int mac_header, unsigned char nicId)
++EDispatchResult DispatchPacket(struct TManager* self, void* pBuffer, uint32_t packetsize, int mac_header, unsigned char nicId, uint64_t ui64RxTimeNs)
+ {
+     EDispatchResult nDispatchResult = DR_PACKET_NOT_USED;
+     TUDPPacketBase* pUDPPacketBase = (TUDPPacketBase*)pBuffer;
+@@ -1264,7 +1264,7 @@
+     {
+         if (self->m_Is_NIC_Active[nicId])
+         {
+-            nDispatchResult = process_PTP_packet(&self->m_PTP[nicId], pUDPPacketBase, packetsize);
++            nDispatchResult = process_PTP_packet(&self->m_PTP[nicId], pUDPPacketBase, packetsize, ui64RxTimeNs);
+             if (nDispatchResult == DR_PACKET_NOT_USED)
+             {
+                 nDispatchResult = process_UDP_packet(&self->m_RTP_streams_manager, nicId, pUDPPacketBase, packetsize);
+--- a/driver/manager.h
++++ b/driver/manager.h
+@@ -133,7 +133,7 @@
+ bool IsIOStarted(struct TManager* self);
+ 
+ // Netfilter
+-int EtherTubeRxPacket(struct TManager* self, void* packet, int packet_size, const char* ifname, int mac_header);
++int EtherTubeRxPacket(struct TManager* self, void* packet, int packet_size, const char* ifname, int mac_header, uint64_t ui64RxTimeNs);
+ void EtherTubeHookFct(struct TManager* self, void* hook_fct, void* hook_struct);
+ 
+ // Messaging
+@@ -160,7 +160,7 @@
+ //static void AudioFrameTIC_(void* self) { return ((CManager*)self)->AudioFrameTIC(); }
+ //static uint32_t GetIPAddress_(void* self) { return ((CManager*)self)->GetIPAddress(); }
+ // CEtherTubeAdviseSink
+-EDispatchResult DispatchPacket(struct TManager* self, void* pBuffer, uint32_t packetsize, int mac_header, unsigned char nicId);
++EDispatchResult DispatchPacket(struct TManager* self, void* pBuffer, uint32_t packetsize, int mac_header, unsigned char nicId, uint64_t ui64RxTimeNs);
+ 
+ //////////////////////////////////////
+ // Ex-CRTP_audio_stream_callback was defined in RTP_audio_stream.hpp
+--- a/driver/EtherTubeNetfilter.c
++++ b/driver/EtherTubeNetfilter.c
+@@ -243,7 +243,7 @@
+     self->nf_hook_struct_ = nf_hook_struct;
+ }
+ 
+-int rx_packet(TEtherTubeNetfilter* self, void* packet, int packet_size, const char* ifname, int mac_header)
++int rx_packet(TEtherTubeNetfilter* self, void* packet, int packet_size, const char* ifname, int mac_header, uint64_t ui64RxTimeNs)
+ {
+     int ret = 0;
+     spin_lock((spinlock_t*)self->netfilterLock_);
+@@ -279,7 +279,7 @@
+         return 1;
+     }
+ 
+-    switch (DispatchPacket(self->manager_ptr_, packet, packet_size, mac_header, self->nic_id))
++    switch (DispatchPacket(self->manager_ptr_, packet, packet_size, mac_header, self->nic_id, ui64RxTimeNs))
+     {
+         case DR_RTP_PACKET_USED:
+             return 0; //NF_DROP;
+--- a/driver/EtherTubeNetfilter.h
++++ b/driver/EtherTubeNetfilter.h
+@@ -111,7 +111,7 @@
+ /*extern*/ int IsEtherTubeStarted(TEtherTubeNetfilter* self);
+ 
+ /*extern*/ void netfilter_hook_fct(TEtherTubeNetfilter* self, void* nf_hook_fct, void* nf_hook_struct);
+-/*extern*/ int rx_packet(TEtherTubeNetfilter* self, void* packet, int packet_size, const char* ifnamei, int mac_header);
++/*extern*/ int rx_packet(TEtherTubeNetfilter* self, void* packet, int packet_size, const char* ifnamei, int mac_header, uint64_t ui64RxTimeNs);
+ 
+ #if	defined(__cplusplus)
+ }

@@ -1,0 +1,35 @@
+#!/bin/bash
+# AES67 RT tuning: CPU0 = eth1 (MSI-X cannot be moved off CPU0 on BCM2711),
+# CPU3 = audio (alsaloop, RAVENNA hrtimer, I2S DMA), CPU1-2 = housekeeping.
+HK=0-1; NET=0; AUDIO=3; BRIDGE=2  # 2026-12-15: cores 2-3 isolated (alsaloop alone on 2, RAVENNA tick on 3); housekeeping 0-1
+
+# Movable hardware IRQs -> housekeeping, I2S DMA -> audio core
+for d in /proc/irq/[0-9]*; do
+  n=${d##*/}
+  name=$(awk -v n="$n:" '$1==n{sub(/^ *[0-9]+:( +[0-9]+)+ +/,""); print}' /proc/interrupts)
+  case "$name" in *eth1*) continue ;; esac
+  if [ "$n" = 16 ]; then echo $AUDIO > $d/smp_affinity_list 2>/dev/null; continue; fi
+  echo $HK > $d/smp_affinity_list 2>/dev/null
+done
+
+# eth1 IRQ threads: stay on the CPU taking the hard IRQ, run above alsaloop
+for p in $(ps -eo pid=,comm= | awk '$2~/^irq\/[0-9]+-eth1/{print $1}'); do
+  taskset -pc $NET $p >/dev/null; chrt -fp 85 $p
+done
+# I2S DMA IRQ thread with the audio core
+for p in $(ps -eo pid=,comm= | awk '$2=="irq/16-DMA"{print $1}'); do taskset -pc $AUDIO $p >/dev/null; chrt -fp 80 $p; done
+
+# Userspace off the net/audio cores (alsaloop goes to the audio core)
+for p in $(ps -eo pid=,comm= | awk '$2!~/^(kthreadd|alsaloop|aes67-bridge)$/{print $1}'); do
+  [ -e /proc/$p/exe ] && taskset -apc $HK $p >/dev/null 2>&1
+done
+for p in $(pgrep -x "alsaloop|aes67-bridge"); do taskset -apc $BRIDGE $p >/dev/null; done
+
+# RAVENNA TIC tasklet runs in ksoftirqd on the audio core: make it RT (above I2S DMA at 80)
+for p in $(pgrep -x ksoftirqd/$AUDIO); do chrt -fp 82 $p; done
+
+sysctl -qw kernel.timer_migration=0
+ethtool --set-eee eth1 eee off 2>/dev/null
+# igb rx-usecs 1-3 = adaptive ITR (variable RX delay -> PTP timestamp noise); 0 = no throttling
+ethtool -C eth1 rx-usecs 0 2>/dev/null
+exit 0

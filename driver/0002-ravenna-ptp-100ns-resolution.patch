@@ -1,0 +1,191 @@
+diff --git a/driver/PTP.c b/driver/PTP.c
+index e608d1f..969da71 100644
+--- a/driver/PTP.c
++++ b/driver/PTP.c
+@@ -35,6 +35,7 @@
+ #include <linux/string.h>
+ #include <linux/spinlock.h>
+ #include <linux/slab.h>
++#include <linux/math64.h>
+ 
+ #include "c_wrapper_lib.h" //f10b use for module... to define into that file
+ 
+@@ -45,12 +46,15 @@
+ #include "MTAL_DP.h"
+ 
+ #define PTP_LOCK_HYSTERESIS		4
+-#define PTP_WATCHDOG_ELAPSE		20000	// we assume to receive at least one sync each 2s
+ #define TIC_LOCK_HYSTERESIS		5
+ 
+-//REF_UNIT is cent of microseconde (100us)
+-#define PS_2_REF_UNIT 100000000 // ps is the PTP unit
+-#define NS_2_REF_UNIT 100000 // ns is the linux time unit
++// REF_UNIT is 100ns. The Linux port used 100us, which quantized Sync arrival (T2),
++// the TIC timer wake-up time and the servo error to 100us steps (local patch 0002).
++#define REF_UNITS_PER_SEC 10000000ULL
++#define PS_2_REF_UNIT 100000 // ps is the PTP unit
++#define NS_2_REF_UNIT 100 // ns is the linux time unit
++#define REF_UNIT_SCALE (100000 / NS_2_REF_UNIT) // ref units per 100us: the servo gains were tuned for 100us units
++#define PTP_WATCHDOG_ELAPSE		(2 * REF_UNITS_PER_SEC)	// we assume to receive at least one sync each 2s
+ 
+ // PTP Domain
+ #define PTPMASTER_ANNOUNCE_TIMEOUT	50000000 // [100ns]
+@@ -141,9 +145,9 @@ bool init_ptp(TClock_PTP* self, TEtherTubeNetfilter* pEth_netfilter, clock_ptp_o
+ 	//self->m_ui64TIC_Counter = 0;
+ 	self->m_i64TIC_PTPToRTXClockOffset = 0;
+ 
+-	self->m_ui64TIC_LastRTXClockTime = 0; // [100us]
+-	self->m_ui64TIC_LastRTXClockTimeAtT2 = 0; // [100us]
+-	self->m_ui64TIC_NextAbsoluteTime = 0; // [100us]
++	self->m_ui64TIC_LastRTXClockTime = 0; // [100ns]
++	self->m_ui64TIC_LastRTXClockTimeAtT2 = 0; // [100ns]
++	self->m_ui64TIC_NextAbsoluteTime = 0; // [100ns]
+ 	self->m_dTIC_NextAbsoluteTime_frac = 0;
+ 	self->m_dTIC_BasePeriod = 64 * 1000000000000 / 48000; // [ps] in that case we loose 0.33333...
+ 	self->m_dTIC_CurrentPeriod = self->m_dTIC_BasePeriod;
+@@ -560,8 +564,8 @@ void ProcessT1(TClock_PTP* self, uint64_t ui64T1)
+ 					//MTAL_DP("====================================================\n");
+ 
+ 					//uint64_t a = CW_ll_modulo((uint64_t)(CInt128(ui64T1) * CInt128(self->m_ui32SamplingRate) / CInt128(10000000)), self->m_ui32FrameSize);
+-					uint64_t a = CW_ll_modulo(((ui64T1) * self->m_ui32SamplingRate) / 10000, self->m_ui32FrameSize);
+-					uint64_t ui64LastTICFrameFraction = ((a) * 10000 / self->m_ui32SamplingRate); // in RTX clock
++					uint64_t a = CW_ll_modulo(mul_u64_u32_div(ui64T1, self->m_ui32SamplingRate, REF_UNITS_PER_SEC), self->m_ui32FrameSize); // [samples]; 128-bit intermediate
++					uint64_t ui64LastTICFrameFraction = ((a) * REF_UNITS_PER_SEC / self->m_ui32SamplingRate); // in RTX clock
+ 					//uint64_t ui64LastTICFrameFraction = (((uint64_t)(CInt128(ui64T1) * CInt128(self->m_ui32SamplingRate) / CInt128(10000000)) % self->m_ui32FrameSize) * 10000000 / self->m_ui32SamplingRate); // in RTX clock
+ 					int32_t i32DeltaTICFrame = (int32_t)((self->m_ui64T2 - ui64LastTICFrameFraction) - self->m_ui64TIC_LastRTXClockTimeAtT2); // [100ns]
+ 
+@@ -628,9 +632,9 @@ void ProcessT1(TClock_PTP* self, uint64_t ui64T1)
+                 // TIC frame alignment
+                 // TODO: verify if we have enough word length (is 128bits need?)
+                 ///uint64_t a = CW_ll_modulo((uint64_t)(CInt128(ui64T1) * CInt128(self->m_ui32SamplingRate) / CInt128(10000000)), (uint64_t)self->m_ui32FrameSize);
+-                uint64_t a = CW_ll_modulo(((ui64T1) * self->m_ui32SamplingRate) / 10000, (uint64_t)self->m_ui32FrameSize);
++                uint64_t a = CW_ll_modulo(mul_u64_u32_div(ui64T1, self->m_ui32SamplingRate, REF_UNITS_PER_SEC), (uint64_t)self->m_ui32FrameSize); // [samples]; 128-bit intermediate
+                 //uint64_t ui64LastTICFrameFraction = (((uint64_t)(CInt128(ui64T1) * CInt128(self->m_ui32SamplingRate) / CInt128(10000000)) % self->m_ui32FrameSize) * 10000000 / self->m_ui32SamplingRate); // in RTX clock
+-                uint64_t ui64LastTICFrameFraction = ((a * 10000) / self->m_ui32SamplingRate); // in RTX clock
++                uint64_t ui64LastTICFrameFraction = ((a * REF_UNITS_PER_SEC) / self->m_ui32SamplingRate); // in RTX clock
+                 //MTAL_DP("ui64T1 = %llu\n", ui64T1);
+                 //MTAL_DP("self->m_ui32SamplingRate = %u\n", self->m_ui32SamplingRate);
+                 //MTAL_DP("ui64LastTICFrameFraction = %llu\n", ui64LastTICFrameFraction);
+@@ -672,7 +676,7 @@ void ProcessT1(TClock_PTP* self, uint64_t ui64T1)
+                 //int64_t dProportional = (((i32DeltaTICFrame * 100) * self->m_dTIC_BasePeriod) / 500000000);
+                 dProportional = (((i32DeltaTICFrame) * self->m_dTIC_BasePeriod));
+                 //dProportional /= 500000000000;
+-                dProportional /= 5000000; // implicitly converted i32DeltaTICFrame into [ps] 
++                dProportional /= 5000000LL * REF_UNIT_SCALE; // implicitly converted i32DeltaTICFrame into [ps]; same gain as with 100us units
+ 
+                 // compute leaky integrator
+                 self->m_dTIC_IGR = ((self->m_dTIC_IGR + dProportional) * 95) / 100; // [ps]
+@@ -807,7 +811,7 @@ bool SendDelayReq(TClock_PTP* self, TPTPV2MsgFollowUpPacket* pPTPV2MsgFollowUpPa
+ ///////////////////////////////////////////////////////////////////////////////
+ void computeNextAbsoluteTime(TClock_PTP* self, uint32_t ui32FrameCount)
+ {
+-	uint64_t ui64Period = self->m_dTIC_CurrentPeriod / PS_2_REF_UNIT; // [ps -> 100us]
++	uint64_t ui64Period = self->m_dTIC_CurrentPeriod / PS_2_REF_UNIT; // [ps -> 100ns]
+ 
+ 	self->m_ui64TIC_NextAbsoluteTime += ui64Period * ui32FrameCount;
+ 	self->m_dTIC_NextAbsoluteTime_frac += CW_ll_modulo(self->m_dTIC_CurrentPeriod, PS_2_REF_UNIT) * ui32FrameCount;
+@@ -819,7 +823,7 @@ void computeNextAbsoluteTime(TClock_PTP* self, uint32_t ui32FrameCount)
+ 	}
+ 
+ 	/* Orignial code with a loop :
+-	uint64_t ui64Period = self->m_dTIC_CurrentPeriod / PS_2_REF_UNIT; // [ps -> 100us]
++	uint64_t ui64Period = self->m_dTIC_CurrentPeriod / PS_2_REF_UNIT; // [ps -> 100ns]
+ 	while (ui32FrameCount-- != 0)
+ 	{
+ 		self->m_ui64TIC_NextAbsoluteTime += ui64Period;
+@@ -860,10 +864,10 @@ void timerProcess(TClock_PTP* self, uint64_t* pui64NextRTXClockTime, uint64_t ui
+ 	//ui64CurrentRTXClockTime = ui64RTXClockTime / NS_2_REF_UNIT;
+ 	get_clock_time(&ui64CurrentRTXClockTime);
+ 
+-	clkJitter = (int32_t)((signed)(self->m_ui64TIC_NextAbsoluteTime * 100) - (signed)(ui64CurrentRTXClockTime / 1000));
++	clkJitter = (int32_t)div_s64((int64_t)(self->m_ui64TIC_NextAbsoluteTime * NS_2_REF_UNIT) - (int64_t)ui64CurrentRTXClockTime, 1000); // [us]
+ 	self->m_maxClkJitter = max(clkJitter, self->m_maxClkJitter);
+ 
+-	ui64CurrentRTXClockTime /= NS_2_REF_UNIT; // [100us]
++	ui64CurrentRTXClockTime /= NS_2_REF_UNIT; // [100ns]
+ 
+ 	if (self == NULL)
+ 	{
+@@ -912,8 +916,9 @@ void timerProcess(TClock_PTP* self, uint64_t* pui64NextRTXClockTime, uint64_t ui
+         computeNextAbsoluteTime(self, 1);
+         {
+             //MTAL_DP("self->m_ui64TIC_NextAbsoluteTime %llu\n", self->m_ui64TIC_NextAbsoluteTime);
+-            uint64_t ui64Q = (uint64_t)((ui64CurrentRTXClockTime - self->m_i64TIC_PTPToRTXClockOffset) * (self->m_ui32SamplingRate / 100) / 100) / self->m_ui32FrameSize; // [frame count]
+-            uint32_t ui32R = CW_ll_modulo((uint64_t)((ui64CurrentRTXClockTime - self->m_i64TIC_PTPToRTXClockOffset) * (self->m_ui32SamplingRate / 100) / 100), self->m_ui32FrameSize);
++            uint64_t ui64PTPSamples = mul_u64_u32_div((uint64_t)(ui64CurrentRTXClockTime - self->m_i64TIC_PTPToRTXClockOffset), self->m_ui32SamplingRate, REF_UNITS_PER_SEC); // [samples] since PTP epoch; 128-bit intermediate
++            uint64_t ui64Q = ui64PTPSamples / self->m_ui32FrameSize; // [frame count]
++            uint32_t ui32R = CW_ll_modulo(ui64PTPSamples, self->m_ui32FrameSize);
+             //uint32_t ui32R = (uint64_t)(CInt128(ui64CurrentRTXClockTime - self->m_i64TIC_PTPToRTXClockOffset) * CInt128(self->m_ui32SamplingRate / 100) / CInt128(100000)) % self->m_ui32FrameSize;
+ 
+             //if (print_coutner % 1000 == 0)
+@@ -1007,7 +1012,7 @@ void timerProcess(TClock_PTP* self, uint64_t* pui64NextRTXClockTime, uint64_t ui
+ 	if(GetLockStatus(self) == PTPLS_LOCKED && ui64CurrentTICCount != self->m_ui64LastTIC_Count + 1)
+ 	{
+ 		//MTAL_DP("iTICCountUpdateMethod = %i\n", iTICCountUpdateMethod);
+-		MTAL_DP("[%u] LastTICCounter = %llu ui64TICCounter = %llu (Timer period = %llu [100us])\n", self->m_pEth_netfilter->nic_id, self->m_ui64LastTIC_Count, ui64CurrentTICCount, ui64CurrentRTXClockTime-self->m_ui64LastCurrentRTXClockTime);
++		MTAL_DP("[%u] LastTICCounter = %llu ui64TICCounter = %llu (Timer period = %llu [100ns])\n", self->m_pEth_netfilter->nic_id, self->m_ui64LastTIC_Count, ui64CurrentTICCount, ui64CurrentRTXClockTime-self->m_ui64LastCurrentRTXClockTime);
+ 		//MTAL_DP("\tTIC_RTXClockTimeFromOrigin %I64u  TIC_PTPClockTimeFromOrigin %I64u\n", self->m_ui64TIC_RTXClockTimeFromOrigin, self->m_ui64TIC_PTPClockTimeFromOrigin);
+ 		//MTAL_DP("\t ui64CurrentRTXClockTimeDbg %I64u - self->m_ui64TIC_RTXClockOriginTime %I64u =  %I64u\n", ui64CurrentRTXClockTimeDbg, self->m_ui64TIC_RTXClockOriginTime, ui64CurrentRTXClockTime);
+ 
+@@ -1025,18 +1030,17 @@ void timerProcess(TClock_PTP* self, uint64_t* pui64NextRTXClockTime, uint64_t ui
+ 		bool dropout_every_5second = false; // DSD mute debug
+ 		
+         get_clock_time(&ui64CurrentTime);
+-        ui64CurrentTime /= NS_2_REF_UNIT; // [100us]
+-        //ui64CurrentTime /= NS_2_REF_UNIT; // [100us]		
++        ui64CurrentTime /= NS_2_REF_UNIT; // [100ns]
+ 		
+         if (ui64AbsoluteTime <= ui64CurrentTime || dropout_every_5second)
+         {
+             if (ui64CurrentTime - ui64AbsoluteTime < self->m_dTIC_CurrentPeriod / 2 / PS_2_REF_UNIT) // give a chance to be late of 200us
+             {
+-                MTAL_DP("[%u] %llu [100us] Overrun (upto Period / 2 (%llu [100us]), let try to catch up)\n", self->m_pEth_netfilter->nic_id, ui64CurrentTime - ui64AbsoluteTime, self->m_dTIC_CurrentPeriod / 2 / PS_2_REF_UNIT);
++                MTAL_DP("[%u] %llu [100ns] Overrun (upto Period / 2 (%llu [100ns]), let try to catch up)\n", self->m_pEth_netfilter->nic_id, ui64CurrentTime - ui64AbsoluteTime, self->m_dTIC_CurrentPeriod / 2 / PS_2_REF_UNIT);
+             }
+ 			else if (GetLockStatus(self) == PTPLS_LOCKED)
+             {
+-				MTAL_DP("[%u] timerProcess elapsed time = %llu [100us]", self->m_pEth_netfilter->nic_id, ui64CurrentTime-ui64CurrentRTXClockTime);
++				MTAL_DP("[%u] timerProcess elapsed time = %llu [100ns]", self->m_pEth_netfilter->nic_id, ui64CurrentTime-ui64CurrentRTXClockTime);
+ 				//MTAL_DP("Delta absolute time %llu; Timer CPU time period %llu\n", ui64AbsoluteTime, (ui64AbsoluteTime - self->m_ui64LastAbsoluteTime), ui64CurrentRTXClockTime - self->m_ui64LastCurrentRTXClockTime);
+ 				self->m_ui64LastAbsoluteTime = ui64AbsoluteTime;
+ 				self->m_ui64LastCurrentRTXClockTime = ui64CurrentRTXClockTime;
+diff --git a/driver/PTP.h b/driver/PTP.h
+index 818d2b4..c74c53a 100644
+--- a/driver/PTP.h
++++ b/driver/PTP.h
+@@ -62,10 +62,10 @@ typedef struct
+     // TIC frame
+     uint16_t m_usTICLockCounter; // m_usTICLockCounter == 0 means that TIC frame PLL reach the lock state
+ 
+-    volatile uint64_t m_ui64TIC_LastRTXClockTime; // [100us]
+-    uint64_t m_ui64TIC_LastRTXClockTimeAtT2; // [100us]
++    volatile uint64_t m_ui64TIC_LastRTXClockTime; // [100ns]
++    uint64_t m_ui64TIC_LastRTXClockTimeAtT2; // [100ns]
+ 
+-    volatile uint64_t m_ui64TIC_NextAbsoluteTime; // [100us]
++    volatile uint64_t m_ui64TIC_NextAbsoluteTime; // [100ns]
+     uint64_t m_dTIC_NextAbsoluteTime_frac; // [ps]
+ 
+     uint64_t m_dTIC_BasePeriod; // [ps]
+@@ -73,7 +73,7 @@ typedef struct
+ 
+     int64_t m_dTIC_IGR; // [ps]
+ 
+-    volatile int64_t m_i64TIC_PTPToRTXClockOffset; // [100us]
++    volatile int64_t m_i64TIC_PTPToRTXClockOffset; // [100ns]
+ 
+         // Timer
+     uint64_t m_ui64LastCurrentRTXClockTime;
+@@ -94,9 +94,9 @@ typedef struct
+     uint16_t m_wLastFollowUp;
+ 
+ 
+-    uint64_t m_ui64T1; //[100us]
+-    uint64_t m_ui64T2; //[100us]
+-    uint64_t m_ui64DeltaT2; //[100us]
++    uint64_t m_ui64T1; //[100ns]
++    uint64_t m_ui64T2; //[100ns]
++    uint64_t m_ui64DeltaT2; //[100ns]
+ 
+     uint16_t m_wLastDelayReqSequenceId;
+     TPTPV2MsgDelayReqPacket m_PTPV2MsgDelayReqPacket;

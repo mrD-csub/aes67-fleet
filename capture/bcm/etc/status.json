@@ -1,0 +1,15 @@
+{
+  "sources": [  ],
+  "sinks": [
+  {
+    "id": 0,
+    "name": "Mac VAD",
+    "io": "Audio Device",
+    "use_sdp": true,
+    "source": "",
+    "sdp": "v=0\r\no=- 1 0 IN IP4 10.1.10.234\r\ns=CoreAudio (on 110331jdethlefson)_1\r\nc=IN IP4 239.1.10.236/15\r\nt=0 0\r\na=clock-domain:PTPv2 0\r\na=ts-refclk:ptp=IEEE1588-2008:68-F8-A8-FF-FE-B8-F6-F4:0\r\na=mediaclk:direct=0\r\nm=audio 5004 RTP/AVP 98\r\nc=IN IP4 239.1.10.236/15\r\na=rtpmap:98 L24/48000/8\r\na=source-filter: incl IN IP4 239.1.10.236 10.1.10.234\r\na=clock-domain:PTPv2 0\r\na=sync-time:0\r\na=framecount:16\r\na=palign:0\r\na=ptime:0.333333343\r\na=ts-refclk:ptp=IEEE1588-2008:68-F8-A8-FF-FE-B8-F6-F4:0\r\na=mediaclk:direct=0\r\na=recvonly\r\n",
+    "delay": 48,
+    "ignore_refclk_gmid": false,
+    "map": [ 0, 1, 2, 3, 4, 5, 6, 7 ]
+  }  ]
+}

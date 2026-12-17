@@ -1,0 +1,8 @@
+[Unit]
+Description=Daily 05:01 bridge restart (after the grandmaster's 05:00 PHC snap)
+[Timer]
+OnCalendar=*-*-* 05:01:00
+Persistent=false
+AccuracySec=1s
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,19 @@
+[Unit]
+Description=AES67 (RAVENNA) -> PCM5122 DAC bridge (aes67-bridge, fixed latency)
+After=aes67-daemon.service sound.target
+Wants=aes67-daemon.service
+
+[Service]
+Type=simple
+DynamicUser=yes
+SupplementaryGroups=audio
+# 20 ms loop buffer, libsamplerate drift compensation (PTP clock vs DAC clock)
+ExecStart=/usr/local/bin/aes67-bridge -D 72 -s 60
+CPUSchedulingPolicy=fifo
+CPUSchedulingPriority=70
+LimitMEMLOCK=infinity
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

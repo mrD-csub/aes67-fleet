@@ -1,0 +1,31 @@
+#!/bin/bash
+# Node D: clean restart of the AES67 receive stack (driver + daemon + bridge).
+# Triggered by aes67-stack-reload.path when aes67-sink-guard re-applies a sink
+# (source came back, e.g. Mac VAD). A sink re-applied while the bridge runs can
+# leave a playout offset vs other nodes (audible flam, seen on bCM 2026-12-15);
+# a clean reload with the stream present clears it. Same idea as on bCM432.
+STAMP=/run/aes67-stack-reload.last
+MIN_GAP=120   # seconds between reloads (loop guard)
+SETTLE=10     # let the sender finish changing before reloading
+now=$(date +%s)
+# Rate limit without losing the last change: a request inside MIN_GAP is
+# deferred (not skipped), so a sender that changes twice in a row (e.g. the
+# VAD going 48k -> 44.1k -> 48k) still ends with a clean reload.
+wait=$SETTLE
+if [ -f $STAMP ]; then
+  left=$(( MIN_GAP - (now - $(cat $STAMP)) ))
+  [ $left -gt $wait ] && wait=$left
+fi
+echo "sink re-applied; reloading AES67 stack in $wait s"
+sleep $wait
+date +%s > $STAMP
+systemctl stop aes67-bridge-guard aes67-bridge aes67-daemon
+rmmod MergingRavennaALSA || echo "rmmod failed"
+modprobe MergingRavennaALSA
+systemctl start aes67-daemon
+sleep 4
+# bridge waits for PTP to settle itself (aes67-wait-ptp.py); do not block on it
+systemctl start --no-block aes67-bridge
+systemctl start aes67-bridge-guard
+chrt -fp 82 $(pgrep -x ksoftirqd/2)
+echo "reload done: ptp $(curl -s -m 3 localhost:8080/api/ptp/status | tr -d "\n")"

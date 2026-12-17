@@ -1,0 +1,12 @@
+[Unit]
+Description=AES67 fleet monitor (polls bCM/C/D/E, stores history, logs alerts)
+After=network-online.target
+
+[Service]
+ExecStart=/usr/bin/python3 %h/fleet/fleetmon/fleetmon.py run
+Restart=always
+RestartSec=10
+SyslogLevelPrefix=true
+
+[Install]
+WantedBy=default.target
