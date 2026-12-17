@@ -1,0 +1,12 @@
+[Unit]
+Description=AES67 audio glitch event logger (passive, alert-free)
+After=pipewire-aes67.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/aes67-glitch-logger.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

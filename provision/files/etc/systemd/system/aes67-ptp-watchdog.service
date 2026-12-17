@@ -1,0 +1,13 @@
+[Unit]
+Description=AES67 PTP sync watchdog (alert-only)
+After=ptp4l-aes67-slave.service phc2sys.service
+Wants=ptp4l-aes67-slave.service phc2sys.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/sbin/aes67-ptp-watchdog.sh
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

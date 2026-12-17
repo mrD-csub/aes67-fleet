@@ -1,0 +1,1 @@
+SUBSYSTEM=="ptp", GROUP="pipewire", MODE="0660"

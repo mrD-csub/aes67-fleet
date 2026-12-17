@@ -9,6 +9,7 @@ Source of truth for standing up and maintaining fleet receiver nodes.
 | `tools/` | One-off fix scripts used on the fleet (DKMS registration, phc2sys step option, RTC set, post-boot check) |
 | `capture/bcm/`, `capture/noded/` | Snapshot of the live config on bCM and Node D, 2026-12-16. C and E run the Node D layout. Per-node fields in `etc/daemon.conf`: `node_id`, `custom_node_id`, `mac_addr`, `ip_addr` |
 | `fleetmon/` | Fleet monitor that runs on F (see below) |
+| `provision/` | **provision.sh**: stands up a receiver node in the Node D layout (fleet standard, chosen 2026-12-16). `files/` = system files, `artifacts/` = aes67-daemon 4.0.2 + webui, templates for daemon.conf / status.json |
 
 ## Fleet monitor
 `~/fleet/fleetmon/fleetmon.py` runs as a systemd *user* unit on F (`systemctl --user status fleetmon`).
@@ -19,6 +20,15 @@ It polls every node every 10 s over SSH with a key that is restricted on the nod
     ~/fleetmon alerts 72  # alerts, last 72 h
 
 ## Still to do
-- Provisioning script: build from `capture/` into one idempotent script (decide bCM vs Node D layout as the fleet standard).
+- provision.sh: dry-run validated against C, D and E (2026-12-16); apply mode not yet run on a fresh node.
 - apt cache: `apt-cacher-ng` runs on F (port 3142); nodes not yet pointed at it.
 - eMMC flashing: `rpiboot` installed on F; untested with a module on F's USB.
+
+## Provisioning a node
+Copy the repo to the node (or clone it from F over ssh), then:
+
+    ./provision/provision.sh --name "Node G" --dry-run   # what would change (no root)
+    sudo ./provision/provision.sh --name "Node G"        # apply; never reboots, says if a reboot is needed
+
+Options: --map 2,3,4,5,0,1,6,7 (sink channel map), --delay 48, --hostname g-cm4aes67, --keep-wifi,
+--no-apt-proxy, --force-config. Per-node daemon.conf/status.json are only created when missing.

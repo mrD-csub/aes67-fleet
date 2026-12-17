@@ -1,0 +1,13 @@
+[Unit]
+Description=AES67: RAVENNA TIC tasklet core ksoftirqd -> SCHED_FIFO 82
+After=multi-user.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# RAVENNA hrtimer runs on CPU2 (audio_cpu_affinity=2); its tasklet runs in ksoftirqd/2
+ExecStart=/bin/sh -c "chrt -fp 82 $(pgrep -x ksoftirqd/2)"
+ExecStop=/bin/sh -c "chrt -op 0 $(pgrep -x ksoftirqd/2)"
+
+[Install]
+WantedBy=multi-user.target
