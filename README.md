@@ -15,7 +15,7 @@ This is the install bundle that brought Node C (c-cm4aes67) to the same setup as
 | `sbin/hwstamp_ctl`, `sbin/phc2sys` | linuxptp 4.2 binaries, for nodes without internet. |
 | `units/` | systemd units. The bridge runs with `-D 72`, CPU1, FIFO 70. `cpu3.conf` puts the daemon and both pollers on CPU3. |
 | `sink.json` | Node D's sink body: Mac VAD, delay 48, map `[2,3,0,1,4,5,6,7]` (stream ch 3/4). Apply it after reboot with `curl -X PUT -H 'Content-Type: application/json' --data @sink.json http://<node>:8080/api/sink/0`. |
-| `tools/` | Measurement and fix scripts from 2026-12-16: mute counter, RTP lateness against PTP (`rtpptp.py`, `lattail.py`), and the Node D fixes. |
+| `tools/` | Measurement and fix scripts from 2026-12-16: mute counter, RTP lateness against PTP (`rtpptp.py`, `lattail.py`), the Node D fixes, and `snaplat.py` (end-to-end latency from a two-channel recording of finger snaps: reference vs node output). |
 
 ## What `install.sh` also changes
 - Sets `/etc/daemon.conf` to a 32-frame TIC and the node's current eth1 IP.
