@@ -127,7 +127,7 @@ def local_ptp():
 def run():
     nodes = [Node(n["name"], n["host"]) for n in json.load(open(CONF))]
     con = db()
-    lock = threading.Lock()
+    lock = threading.RLock()  # alert() is called while the main loop already holds it
     last_alert = {}
 
     def alert(node, kind, msg):
