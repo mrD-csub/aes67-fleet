@@ -194,7 +194,7 @@ for K in $(ls /lib/modules | grep -- '-rt$'); do
     F=/lib/modules/$K/updates/dkms/MergingRavennaALSA.ko.xz; [ -f $F ] && mv $F /root/MergingRavennaALSA.ko.xz.$K.pre-provision
     $DK build merging-ravenna-alsa/$DRV_VER -k $K >/tmp/provision-dkms.log 2>&1 && $DK install merging-ravenna-alsa/$DRV_VER -k $K >>/tmp/provision-dkms.log 2>&1 \
       || { bad "dkms failed for $K, see /tmp/provision-dkms.log"; continue; }
-    REBOOT=1
+    [ "$K" = "$(uname -r)" ] && REBOOT=1   # only the running kernel matters now
   fi
 done
 
