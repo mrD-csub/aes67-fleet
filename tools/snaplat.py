@@ -37,6 +37,11 @@ def read_wav(path):
         body = data[pos + 8:pos + 8 + size]
         if cid == b"fmt ":
             fmt = body
+        elif cid == b"bext" and len(body) >= 346:
+            date = body[320:330].decode("ascii", "replace").strip("\0 ")
+            tm = body[330:338].decode("ascii", "replace").strip("\0 ")
+            tref = struct.unpack("<Q", body[338:346])[0]
+            print(f"{path}: BWF origination {date} {tm}, time reference {tref} samples")
         elif cid == b"data":
             if size == 0xFFFFFFFF:  # RF64 / unknown size: take the rest
                 body = data[pos + 8:]
