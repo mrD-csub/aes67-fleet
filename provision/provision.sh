@@ -140,7 +140,7 @@ say "== aes67-daemon (bondagit 4.0.2 + webui)"
 TMPD=$(mktemp -d); tar -C $TMPD -xzf "$HERE/artifacts/aes67-daemon-4.0.2-noded.tgz"
 install_file $TMPD/usr/local/bin/aes67-daemon /usr/local/bin/aes67-daemon 755
 if diff -rq $TMPD/usr/local/share/aes67-daemon /usr/local/share/aes67-daemon >/dev/null 2>&1; then ok "/usr/local/share/aes67-daemon"
-else chg "/usr/local/share/aes67-daemon"; run mkdir -p /usr/local/share; run cp -a $TMPD/usr/local/share/aes67-daemon /usr/local/share/; fi
+else chg "/usr/local/share/aes67-daemon"; run mkdir -p /usr/local/share; run rm -rf /usr/local/share/aes67-daemon; run cp -a $TMPD/usr/local/share/aes67-daemon /usr/local/share/; fi
 rm -rf $TMPD
 # per-node config: only created when missing (or --force-config); existing nodes keep theirs
 IP=$(ip -4 -o addr show eth1 2>/dev/null | awk '{print $4}' | cut -d/ -f1); MAC=$(cat /sys/class/net/eth1/address 2>/dev/null)
