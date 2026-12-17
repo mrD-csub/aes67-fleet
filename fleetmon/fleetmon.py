@@ -24,7 +24,7 @@ LOCAL_PTP_RMS_WARN = 1000 # ns, F's own ptp4l rms
 # For this long after a node boots (by the node's own uptime), only down/up/reboot/power alerts fire:
 # PTP lock, phc2sys step, bridge start and the hw timestamp rejections are all expected to settle.
 # A problem still present after the window alerts on the next sample.
-BOOT_GRACE = 180          # s
+BOOT_GRACE = 300          # s
 NO_GM = "00-00-00-00-00-00-00-00"
 
 SCHEMA = """
