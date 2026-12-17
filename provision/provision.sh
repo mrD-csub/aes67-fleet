@@ -67,7 +67,7 @@ OSCODE=$(. /etc/os-release; echo "${VERSION_CODENAME:-}")   # subshell: os-relea
 
 say "== apt"
 if [ $APT_PROXY = 1 ]; then
-  T=$(mktemp); echo "Acquire::http::Proxy \"$APT_PROXY_URL\";" > $T
+  T=$(mktemp); printf 'Acquire::http::Proxy "%s";\nAcquire::https::Proxy "DIRECT";\n' "$APT_PROXY_URL" > $T  # https cannot be cached; send it direct
   install_file $T /etc/apt/apt.conf.d/01fleet-proxy 644; rm -f $T
 fi
 PKGS="linuxptp ethtool dkms build-essential libasound2-dev linux-image-rpi-v8-rt linux-headers-rpi-v8-rt
