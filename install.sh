@@ -34,6 +34,10 @@ tail -6 /boot/firmware/config.txt
 # --- keep the system log across reboots (Pi OS defaults to RAM only)
 install -D -m 644 units/journald-persistent.conf /etc/systemd/journald.conf.d/50-persistent.conf
 systemd-tmpfiles --create --prefix /var/log/journal; systemctl restart systemd-journald; journalctl --flush
+# --- boot clock: step the RTC's sub-second error at boot and start the AES67 stack only once synced
+#     (otherwise chrony slews it for minutes and a node can play ~80 ms late after a reboot)
+install -D -m 644 units/chrony-aes67-boot-step.conf /etc/chrony/conf.d/aes67-boot-step.conf
+install -D -m 644 units/daemon-wait-timesync.conf /etc/systemd/system/aes67-daemon.service.d/wait-timesync.conf
 # --- enable
 systemctl daemon-reload
 systemctl enable aes67-bridge aes67-sink-sync aes67-stack-reload.path aes67-ksoftirqd-rt aes67-phc-sync i210-no-offload aes67-bridge-guard aes67-sink-guard
