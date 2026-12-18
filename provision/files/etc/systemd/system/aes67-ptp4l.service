@@ -1,0 +1,16 @@
+[Unit]
+Description=AES67: lock the i210 PHC (eth1) to the PTP grandmaster (media-clock step 1)
+After=network-online.target
+Wants=network-online.target
+Before=chrony.service
+Conflicts=aes67-phc-sync.service ptp4l-aes67-slave.service ptp4l.service
+
+[Service]
+ExecStart=/usr/sbin/ptp4l -i eth1 -f /etc/linuxptp/aes67-ptp4l.conf
+Restart=always
+RestartSec=2
+CPUAffinity=0
+Nice=-5
+
+[Install]
+WantedBy=multi-user.target

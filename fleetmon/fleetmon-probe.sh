@@ -6,7 +6,9 @@ echo "boot_id=$(cat /proc/sys/kernel/random/boot_id)"
 echo "uptime=$(cut -d' ' -f1 /proc/uptime)"
 echo "ptp=$(curl -s -m 2 localhost:8080/api/ptp/status | tr -d '\n')"
 for f in ptp_hw_ts_used ptp_sw_ts_used ptp_hw_ts_rejected; do echo "$f=$(cat $P/$f 2>/dev/null)"; done
-echo "phc=$(journalctl -u aes67-phc-sync -n 1 --no-pager -o cat 2>/dev/null)"
+# PHC servo: ptp4l (PHC vs PTP grandmaster) where aes67-ptp4l runs, else phc2sys (PHC vs CLOCK_REALTIME)
+if systemctl is-active -q aes67-ptp4l; then echo "phc=$(journalctl -u aes67-ptp4l -n 1 --grep ' rms ' --no-pager -o cat 2>/dev/null)"
+else echo "phc=$(journalctl -u aes67-phc-sync -n 1 --no-pager -o cat 2>/dev/null)"; fi
 B=aes67-bridge; systemctl cat aes67-dac-bridge >/dev/null 2>&1 && B=aes67-dac-bridge
 echo "bridge_active=$(systemctl is-active $B)"
 echo "bridge=$(journalctl -u $B -n 1 --no-pager -o cat --grep 'lat avg' 2>/dev/null)"

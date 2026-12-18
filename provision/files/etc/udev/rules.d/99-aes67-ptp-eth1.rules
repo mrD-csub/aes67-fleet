@@ -1,0 +1,2 @@
+# Stable name for the i210 PHC (ptp0/ptp1 order is not guaranteed)
+SUBSYSTEM=="ptp", DRIVERS=="igb", SYMLINK+="ptp-eth1"

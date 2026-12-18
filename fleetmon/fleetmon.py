@@ -18,7 +18,7 @@ INTERVAL = 10
 
 # alert thresholds
 JITTER_WARN = 50          # us, driver tick jitter
-PHC_RMS_WARN = 1000       # ns, phc2sys rms
+PHC_RMS_WARN = 1000       # ns, PHC servo rms (ptp4l vs GM, or phc2sys vs CLOCK_REALTIME)
 REJ_RATE_WARN = 50        # hw timestamps rejected per second
 LOCAL_PTP_RMS_WARN = 1000 # ns, F's own ptp4l rms
 # For this long after a node boots (by the node's own uptime), only down/up/reboot/power alerts fire:
@@ -116,7 +116,7 @@ class Node:
         if s["jitter"] is not None and s["jitter"] > JITTER_WARN:
             alert(self.name, "jitter", f"tick jitter {s['jitter']} us")
         if s["phc_rms"] is not None and s["phc_rms"] > PHC_RMS_WARN:
-            alert(self.name, "phc", f"phc2sys rms {s['phc_rms']} ns (max {s['phc_max']})")
+            alert(self.name, "phc", f"PHC servo rms {s['phc_rms']} ns (max {s['phc_max']})")
         if p:
             if p["boot_id"] == s["boot_id"] and p["gmid"] and s["gmid"] and s["gmid"] != p["gmid"] \
                     and NO_GM not in (p["gmid"], s["gmid"]):
