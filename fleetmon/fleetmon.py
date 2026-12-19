@@ -21,6 +21,13 @@ JITTER_WARN = 50          # us, driver tick jitter
 PHC_RMS_WARN = 1000       # ns, PHC servo rms (ptp4l vs GM, or phc2sys vs CLOCK_REALTIME)
 REJ_RATE_WARN = 50        # hw timestamps rejected per second
 LOCAL_PTP_RMS_WARN = 1000 # ns, F's own ptp4l rms
+# Unlucky boot: on some boots the kernel tick lands just before the RAVENNA TIC timer and the
+# driver jitter stays at ~10-20 us until the next reboot (healthy boots: 3-6 us). Judged once per
+# boot, from the median of the first BOOT_JIT_N samples after BOOT_GRACE. History 12-16..12-18:
+# healthy boots' first-window medians <= 5 us; the two unlucky boots 9 and 18 us.
+BOOT_JIT_N = 60           # samples (10 min at INTERVAL 10)
+BOOT_JIT_WARN = 7         # us, median
+JITTER_GARBAGE = 1000000  # us; the driver occasionally reports absurd values, ignore them
 BRIDGE_STALL_S = 150      # s, bridge active but no stats line this long (it logs one every 60 s)
 BRIDGE_STARTFAIL_WARN = 10  # "start:" failures in the last 60 s (it retries once a second)
 # For this long after a node boots (by the node's own uptime), only down/up/reboot/power alerts fire:
@@ -109,8 +116,10 @@ class Node:
         self.name, self.host = name, host
         self.prev = None
         self.down_since = None
+        self.boot_jit_id, self.boot_jit = None, []
 
     def check(self, s, now, alert):
+        self._alert = alert
         p = self.prev
         settling = s["uptime"] is not None and s["uptime"] < BOOT_GRACE
         if p and p["boot_id"] and s["boot_id"] != p["boot_id"]:
@@ -136,7 +145,8 @@ class Node:
                                           f"({s['bridge_startfail']} start failures in the last 60 s)")
         if s["bridge_startfail"] is not None and s["bridge_startfail"] >= BRIDGE_STARTFAIL_WARN:
             alert(self.name, "startfail", f"bridge failing to start: {s['bridge_startfail']} start failures in the last 60 s")
-        if s["jitter"] is not None and s["jitter"] > JITTER_WARN:
+        self.check_boot_jitter(s)
+        if s["jitter"] is not None and JITTER_WARN < s["jitter"] < JITTER_GARBAGE:
             alert(self.name, "jitter", f"tick jitter {s['jitter']} us")
         if s["phc_rms"] is not None and s["phc_rms"] > PHC_RMS_WARN:
             alert(self.name, "phc", f"PHC servo rms {s['phc_rms']} ns (max {s['phc_max']})")
@@ -153,6 +163,26 @@ class Node:
                     alert(self.name, "xrun", f"bridge xruns {p['xruns']} -> {s['xruns']}")
                 if None not in (p["uptime"], s["uptime"]) and s["uptime"] < p["uptime"]:
                     alert(self.name, "reboot", "uptime went backwards")
+
+    def check_boot_jitter(self, s):
+        """Once per boot: median jitter of the first BOOT_JIT_N settled samples."""
+        if s["boot_id"] != self.boot_jit_id:
+            # Only judge a boot whose opening window we see (not one fleetmon joined late).
+            fresh = s["uptime"] is not None and s["uptime"] < BOOT_GRACE + 120
+            self.boot_jit_id, self.boot_jit = s["boot_id"], ([] if fresh else None)
+        if self.boot_jit is None or s["jitter"] is None or s["jitter"] >= JITTER_GARBAGE:
+            return None
+        self.boot_jit.append(s["jitter"])
+        if len(self.boot_jit) < BOOT_JIT_N:
+            return None
+        js, self.boot_jit = sorted(self.boot_jit), None   # done for this boot
+        med = js[len(js) // 2]
+        if med >= BOOT_JIT_WARN:
+            self._alert(self.name, "bootjit", f"unlucky boot: driver jitter median {med} us over the first "
+                        f"{BOOT_JIT_N * INTERVAL // 60} min after settling (healthy 3-6 us); a reboot re-rolls it")
+        else:
+            log(f"{self.name} boot jitter ok: median {med} us over the first {BOOT_JIT_N * INTERVAL // 60} min")
+        return med
 
 def local_ptp():
     """F's own PTP client (independent view of the grandmaster)."""
