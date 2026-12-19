@@ -6,8 +6,9 @@ be proven on a bench node.
 
 ## Why
 
-The DAC (PCM5122) runs from its own crystal, so every node drifts against PTP
-by -4 to -18 ppm and `aes67-bridge` resamples to keep up. A hardware media
+The DAC (PCM5122 board, no crystal) runs from the Pi's I2S clocks, so every
+node's audio clock drifts against PTP by -4 to -18 ppm and `aes67-bridge`
+resamples to keep up. A hardware media
 clock would lock the DAC to PTP and retire the resampler. The planned route
 (i210 SDP pin at 8 kHz into a PLL) is blocked: no M.2 I210 card brings the SDP
 pins out.
@@ -165,7 +166,7 @@ is the first proof the clock is locked. Later the resampler can be bypassed.
   2048 Hz examples). Register map not read yet.
 - Does the FLL cope with us-level jitter on a 1 kHz input as cleanly as the
   datasheet's "noisy clock reference" wording suggests? Steps 3-4 and 6.
-- Eval hardware: Cirrus's CDB-CLOCKING board appears to be the CS2600
-  evaluation board (to confirm), otherwise a small breakout with crystal and
-  3.3 V from the header.
+- Eval hardware: Cirrus's CDB-CLOCKING kit supports the CS2600 but costs about
+  $700 (motherboard plus daughter card). Decided 12-19: our own breakout, see
+  `cs2600-clock-board-bom.md`.
 - Where the CS2600, crystal and short clock wires sit relative to the DAC board.
