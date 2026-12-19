@@ -21,6 +21,8 @@ JITTER_WARN = 50          # us, driver tick jitter
 PHC_RMS_WARN = 1000       # ns, PHC servo rms (ptp4l vs GM, or phc2sys vs CLOCK_REALTIME)
 REJ_RATE_WARN = 50        # hw timestamps rejected per second
 LOCAL_PTP_RMS_WARN = 1000 # ns, F's own ptp4l rms
+BRIDGE_STALL_S = 150      # s, bridge active but no stats line this long (it logs one every 60 s)
+BRIDGE_STARTFAIL_WARN = 10  # "start:" failures in the last 60 s (it retries once a second)
 # For this long after a node boots (by the node's own uptime), only down/up/reboot/power alerts fire:
 # PTP lock, phc2sys step, bridge start and the hw timestamp rejections are all expected to settle.
 # A problem still present after the window alerts on the next sample.
@@ -84,6 +86,19 @@ def parse(kv):
     s["lat"] = num(r"lat avg ([\d.]+)", kv.get("bridge"))
     s["xruns"] = num(r"xruns (\d+)", kv.get("bridge"), int)
     s["bridge_active"] = kv.get("bridge_active")
+    # Bridge stall: seconds since the unit became active, and since its last stats line.
+    # A stats line older than the activation belongs to the previous run: treat it as none,
+    # and blank lat/xruns so status doesn't show the old run's numbers as current.
+    t_node = num(r"^([\d.]+)", kv.get("time"))
+    t_stats = num(r"^([\d.]+)", kv.get("bridge_stats_ts"))
+    t_act = num(r"^(\d+)", kv.get("bridge_active_ts"))
+    s["bridge_up"] = t_node - t_act if None not in (t_node, t_act) else None
+    if t_stats is not None and t_act is not None and t_stats < t_act:
+        t_stats = None
+    s["bridge_stats_age"] = t_node - t_stats if None not in (t_node, t_stats) else None
+    s["bridge_startfail"] = int(kv["bridge_startfail"]) if kv.get("bridge_startfail", "").isdigit() else None
+    if s["bridge_up"] is not None and s["bridge_stats_age"] is None and kv.get("bridge_active_ts"):
+        s["lat"] = s["xruns"] = None
     s["load1"] = num(r"^([\d.]+)", kv.get("load"))
     s["temp"] = float(kv["temp"]) / 10 if kv.get("temp", "").isdigit() else None
     s["throttled"] = kv.get("throttled")
@@ -113,6 +128,14 @@ class Node:
             alert(self.name, "ptp", f"PTP status {s['ptp_status']}")
         if s["bridge_active"] != "active":
             alert(self.name, "bridge", f"bridge {s['bridge_active']}")
+        elif s["bridge_up"] is not None and s["bridge_up"] > BRIDGE_STALL_S:
+            age = s["bridge_stats_age"]
+            if age is None or age > BRIDGE_STALL_S:
+                since = f"for {age:.0f} s" if age is not None else f"since it started {s['bridge_up']:.0f} s ago"
+                alert(self.name, "stall", f"bridge active but no stats {since} "
+                                          f"({s['bridge_startfail']} start failures in the last 60 s)")
+        if s["bridge_startfail"] is not None and s["bridge_startfail"] >= BRIDGE_STARTFAIL_WARN:
+            alert(self.name, "startfail", f"bridge failing to start: {s['bridge_startfail']} start failures in the last 60 s")
         if s["jitter"] is not None and s["jitter"] > JITTER_WARN:
             alert(self.name, "jitter", f"tick jitter {s['jitter']} us")
         if s["phc_rms"] is not None and s["phc_rms"] > PHC_RMS_WARN:
