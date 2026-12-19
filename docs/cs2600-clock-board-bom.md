@@ -53,6 +53,38 @@ frequency.
 about 10 cm) with a ground wire beside it; the connector pin order below
 interleaves grounds. If edges ring on the bench, fit a buffer (74LVC2G34) in v2.
 
+## Footprint (CS2600 QFN-16)
+
+From DS1346F1 Figure 10-1, page 67. All dimensions in mm, min / nom / max.
+
+| Dimension | Symbol | Min | Nom | Max |
+|---|---|---|---|---|
+| Body size | D x E | | 3.00 x 3.00 (basic) | |
+| Lead pitch | e | | 0.50 (basic) | |
+| Lead width | b | 0.20 | 0.25 | 0.30 |
+| Lead length | L | 0.30 | 0.40 | 0.50 |
+| Exposed pad | J x K | 1.60 | 1.70 | 1.80 |
+| Total thickness | A | 0.70 | 0.75 | 0.80 |
+| Stand-off | A1 | 0 | 0.035 | 0.05 |
+
+- 4 leads per side; pin 1 is marked by a dot on top and a chamfered corner
+  on the exposed pad. Pins run counter-clockwise from the top view: 1-4 down
+  the left, 5-8 along the bottom, 9-12 up the right, 13-16 along the top.
+- Step-cut ("half-cut") leads: the solder fillet shows on the package side,
+  so joints can be inspected by eye.
+- **The datasheet gives no recommended land pattern.** This is the common
+  JEDEC-style 3 x 3 mm, 0.5 mm pitch, 1.7 mm pad package, so use the KiCad
+  library footprint `Package_DFN_QFN:QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm`
+  (or the matching IPC-7351 pattern in another tool), and check it against
+  the table above.
+- **Pad clearance:** at nominal sizes the gap between a lead's inner end and
+  the exposed pad is 0.25 mm; at worst case (L max, pad max) it is only
+  0.10 mm. Keep the exposed-pad land at 1.7 mm. Don't enlarge it.
+- **Exposed-pad paste and vias:** split the paste into 4 windows covering
+  about 50-60% of the pad, so the chip doesn't float and short. Put 4 vias of
+  0.3 mm in the pad down to the ground plane, tented or filled by the fab, so
+  solder isn't wicked away.
+
 ## Connectors
 
 **J1, to the Pi header (1x10, 0.1")**
@@ -85,7 +117,7 @@ interleaves grounds. If edges ring on the bench, fit a buffer (74LVC2G34) in v2.
 
 | Ref | Qty | Part | Manufacturer P/N | Package | Est. unit $ |
 |---|---|---|---|---|---|
-| U1 | 1 | CS2600 clock synthesizer/multiplier, commercial | Cirrus Logic **CS2600-CN** (tray) | QFN-16 | 9.28 (DigiKey, qty 1) |
+| U1 | 1 | CS2600 clock synthesizer/multiplier, commercial | Cirrus Logic **CS2600-CN** (tray) | QFN-16, 3 x 3 mm, EP 1.7 mm | 9.28 (DigiKey, qty 1) |
 | Y1 | 1 | Crystal 24.576 MHz, 8 pF, +-15 ppm, 50 ohm | NDK **CS14523-24.576M** (was NX3225SA-24.576MHz-STD-CSR-1) | 3.2 x 2.5 mm | ~1 |
 | C1, C2 | 2 | 15 pF C0G 50 V | Murata GRM1555C1H150JA01D | 0402 | 0.10 |
 | C3 | 1 | 0.1 uF X7R 16 V | Murata GRM155R71C104KA88D | 0402 | 0.10 |
@@ -144,9 +176,8 @@ SMD291AX10T5) and a hot plate or hot air.
 
 ## Before ordering
 
-- **CS2600 footprint:** take the land pattern and exposed-pad size from the
-  datasheet's Section 10 drawing (not in the text extract I read). I expect
-  3 x 3 mm, 0.5 mm pitch: confirm.
+- **CS2600 footprint:** checked 12-19 against the Section 10 drawing (see
+  "Footprint" below). Standard 3 x 3 mm QFN-16 with a 1.7 mm pad.
 - **VDD_OTP/VLDO_OTP:** confirm from Fig. 2-1 whether the OTP regulator needs
   its own capacitor; add a not-fitted 0.1 uF footprint to be safe.
 - **AUX1 polarity:** confirm the unlock output is active-high (then the LED
