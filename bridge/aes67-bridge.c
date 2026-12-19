@@ -45,6 +45,7 @@ static int stats_sec = 10;
  * of TICs so the driver wraps cleanly. */
 static int cap_period = 64, play_period = 32, play_buffer = 512;
 static int poll_us = 167;
+#define FIFO_ROOM 48 /* frames written beyond the prefill before start (DMA FIFO gulp is ~40) */
 static double tau_lock = 1.0, tau_run = 4.0; /* PI time constants, s */
 
 static volatile sig_atomic_t stop;
@@ -257,22 +258,31 @@ static int start_streams(void) {
     int half = taps / 2;
     x = (double)(C - 1 - half);   /* newest position with full lookahead */
     int prefill = target - 1 - half; /* silence that stands in for the latency */
-    memset(pbuf, 0, (size_t)prefill * 2 * sizeof(int32_t));
-    if ((e = snd_pcm_writei(play, pbuf, prefill)) < 0) return e;
+    /* The I2S DMA pulls ~40 frames into its FIFO at start; those no longer count
+     * in the ALSA delay. Write the prefill plus room for that gulp BEFORE starting,
+     * so a small prefill (small -D) is not drained to an underrun before we can top
+     * up; then trim (rewind) or top up so the counted fill matches the prefill. */
+    int extra = FIFO_ROOM;
+    if (prefill + extra > play_buffer - play_period) extra = play_buffer - play_period - prefill;
+    if (extra < 0) extra = 0;
+    memset(pbuf, 0, (size_t)(prefill + extra) * 2 * sizeof(int32_t));
+    if ((e = snd_pcm_writei(play, pbuf, prefill + extra)) < 0) return e;
     if ((e = snd_pcm_start(play)) < 0) return e;
-    /* The I2S DMA pulls ~30 frames into its FIFO at start; those no longer count
-     * in the ALSA delay. Top up so the counted fill matches the prefill again. */
     {
         struct timespec ts = {0, 300000};
         nanosleep(&ts, NULL);
         snd_pcm_sframes_t d = 0;
         if ((e = snd_pcm_delay(play, &d)) < 0) return e;
+        fifo_frames = prefill + extra - (int)d;     /* frames the DMA took */
         int top = prefill - (int)d;
         if (top > 0) {
             memset(pbuf, 0, (size_t)top * 2 * sizeof(int32_t));
             if ((e = snd_pcm_writei(play, pbuf, top)) < 0) return e;
+        } else if (top < 0) {
+            snd_pcm_sframes_t rw = snd_pcm_rewindable(play);
+            if (rw > -top) rw = -top;
+            if (rw > 0 && (rw = snd_pcm_rewind(play, rw)) < 0) return (int)rw;
         }
-        fifo_frames = top;
     }
     ef = 0;
     t_start = now_s();
