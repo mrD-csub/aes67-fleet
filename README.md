@@ -21,7 +21,10 @@ It polls every node every 10 s over SSH with a key that is restricted on the nod
 
 ## Still to do
 - provision.sh: dry-run validated against C, D and E (2026-12-16); apply mode not yet run on a fresh node.
-- apt cache: `apt-cacher-ng` runs on F (port 3142); nodes not yet pointed at it.
+- apt cache: `apt-cacher-ng` runs on F (port 3142); all nodes use it (`/etc/apt/apt.conf.d/01fleet-proxy`, written by provision.sh).
+  Index files under `/dists/` are NOT cached (`fhost/apt-cacher-ng/zz_fleet_nocache_index.conf` → `/etc/apt-cacher-ng/`, then restart acng):
+  acng twice served spliced InRelease files that failed signature checks (12-18, 12-20). Only `.deb` packages are cached.
+- Upgrading nodes: `tools/node-upgrade.sh` (copy to node; `sudo env APT_DIRECT=1 ~/node-upgrade.sh` skips the proxy). Backs up the kernel, upgrades, checks the RAVENNA DKMS build; never reboots.
 - eMMC flashing: `rpiboot` installed on F; untested with a module on F's USB.
 
 ## Provisioning a node
