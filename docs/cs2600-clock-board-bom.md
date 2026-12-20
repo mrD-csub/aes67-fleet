@@ -72,18 +72,36 @@ From DS1346F1 Figure 10-1, page 67. All dimensions in mm, min / nom / max.
   the left, 5-8 along the bottom, 9-12 up the right, 13-16 along the top.
 - Step-cut ("half-cut") leads: the solder fillet shows on the package side,
   so joints can be inspected by eye.
-- **The datasheet gives no recommended land pattern.** This is the common
-  JEDEC-style 3 x 3 mm, 0.5 mm pitch, 1.7 mm pad package, so use the KiCad
-  library footprint `Package_DFN_QFN:QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm`
-  (or the matching IPC-7351 pattern in another tool), and check it against
-  the table above.
-- **Pad clearance:** at nominal sizes the gap between a lead's inner end and
-  the exposed pad is 0.25 mm; at worst case (L max, pad max) it is only
-  0.10 mm. Keep the exposed-pad land at 1.7 mm. Don't enlarge it.
-- **Exposed-pad paste and vias:** split the paste into 4 windows covering
-  about 50-60% of the pad, so the chip doesn't float and short. Put 4 vias of
-  0.3 mm in the pad down to the ground plane, tented or filled by the fab, so
-  solder isn't wicked away.
+- **The datasheet gives no recommended land pattern.** Use KiCad's
+  `Package_DFN_QFN:QFN-16-1EP_3x3mm_P0.5mm_EP1.7x1.7mm_ThermalVias`
+  (checked against Figure 10-1 on 12-19, below).
+- **Pad clearance on the package:** at nominal sizes the gap between a lead's
+  inner end and the exposed pad is 0.25 mm; at worst case (L max, pad max) it
+  is only 0.10 mm. Keep the exposed-pad land at 1.7 mm. Don't enlarge it.
+
+**KiCad footprint check** (library master, fetched 12-19; all mm, measured
+from the package centre)
+
+| Item | KiCad footprint | Package (Fig. 10-1) | Result |
+|---|---|---|---|
+| Pin numbering | 1-4 down the left, 5-8 bottom, 9-12 right, 13-16 top; pin 1 top-left | Same, from the top view | Matches |
+| Pitch | 0.50 | 0.50 | Matches |
+| Lead pad width | 0.25 | Lead 0.20-0.30 | Matches nominal; leaves a 0.25 gap between pads |
+| Lead pad span | 1.05 to 1.875 (0.825 long) | Lead 1.00-1.20 to 1.50 (body edge) | Covers the lead at every tolerance; 0.375 toe outside the body for the fillet on the step-cut leads |
+| Lead pad to centre pad | 0.20 copper gap | | Fine for any fab (JLCPCB minimum 0.1) |
+| Centre pad copper | 1.70 x 1.70, square | 1.60-1.80, pin-1 corner chamfered | Matches nominal; square copper under a chamfered pad is normal |
+| Centre pad paste | 4 windows of 0.69 x 0.69, about 66% coverage | | Good (usual target 50-80%) |
+| Vias (ThermalVias variant) | 4 x 0.2 mm drill, 0.5 mm pad, at +-0.6 | | They sit inside the paste windows |
+| Courtyard | +-2.13 | | Fine |
+
+**Verdict:** the footprint matches the drawing. One thing to handle: the
+thermal-via variant puts its 4 vias inside the paste windows, so solder will
+run down them unless the fab fills and caps them (via-in-pad; an extra-cost
+option on 4-layer boards at most fabs). Alternative if capping costs too much:
+the plain footprint (`..._EP1.7x1.7mm`, no vias), with the centre pad tied to
+pin 2 (GND, next to it) by a short trace, and ground vias just outside the
+package. That's enough for a 4 mA chip, but the direct vias give a shorter
+ground return, which is better for clock jitter.
 
 ## Connectors
 
