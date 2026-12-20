@@ -219,13 +219,18 @@ else chg "authorize fleetmon key (restricted to the probe, from F only)"
 
 say "== services"
 run systemctl daemon-reload
-ENABLE="aes67-daemon aes67-bridge aes67-bridge-guard aes67-sink-guard aes67-sink-sync aes67-heartbeat aes67-ksoftirqd-rt aes67-ptp4l aes67-stack-reload.path"
+ENABLE="aes67-daemon aes67-bridge aes67-bridge-guard aes67-sink-guard aes67-sink-sync aes67-heartbeat aes67-ksoftirqd-rt aes67-ptp4l aes67-stack-reload.path cpufreq-performance"
 DISABLE="aes67-glitch-logger aes67-ptp-watchdog aes67-bridge-daily-restart.timer"
 for u in $ENABLE; do systemctl is-enabled $u >/dev/null 2>&1 && ok "enabled $u" || { chg "enable $u"; run systemctl enable $u >/dev/null 2>&1; }; done
 # aes67-phc-sync (PHC follows NTP) is replaced by aes67-ptp4l (PHC locked to the PTP GM, chrony follows it).
 # Disable it WITHOUT stopping: stopping it on a running node would leave the PHC free-running until reboot.
 # The switch happens at the next boot; for a live switch use tools/ptp4l-changeover.sh.
 systemctl is-enabled aes67-phc-sync 2>/dev/null | grep -q '^enabled' && { chg "disable aes67-phc-sync (aes67-ptp4l takes over at next boot)"; run systemctl disable aes67-phc-sync >/dev/null 2>&1; } || ok "disabled aes67-phc-sync"
+# The kernel default governor is ondemand; its per-CPU sampling work lands on the isolated audio cores
+# and adds TIC jitter (Node A, 2026-12-20: 7 us vs 3-4). Apply now as well, not only at next boot.
+for g in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
+  [ "$(cat $g)" = performance ] || { chg "cpu governor performance (was $(cat $g))"; run systemctl start cpufreq-performance; break; }
+done
 for u in $DISABLE; do systemctl is-enabled $u 2>/dev/null | grep -q '^enabled' && { chg "disable $u"; run systemctl disable --now $u >/dev/null 2>&1; } || ok "disabled $u"; done
 
 say "== summary"
