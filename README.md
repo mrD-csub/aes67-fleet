@@ -5,7 +5,7 @@ Source of truth for standing up and maintaining fleet receiver nodes.
 | Path | What |
 |---|---|
 | `driver/` | Merging RAVENNA ALSA driver: DKMS package `merging-ravenna-alsa-2.4.p3` (bondagit-2.4 + patches 0001-0003, already applied in the tarball) and the patches themselves |
-| `bridge/` | `aes67-bridge` source: fixed-latency RAVENNA -> I2S bridge. Fleet rule: same `-D` on every node (currently `-D 72 -s 60`) |
+| `bridge/` | `aes67-bridge` source: fixed-latency RAVENNA -> I2S bridge. Fleet rule: same `-D` on every node (currently `-D 62 -s 60`, since 2026-12-20; live nodes also carry it as a `aes67-bridge.service.d` drop-in) |
 | `tools/` | One-off fix scripts used on the fleet (DKMS registration, phc2sys step option, RTC set, post-boot check) |
 | `capture/bcm/`, `capture/noded/` | Snapshot of the live config on bCM and Node D, 2026-12-16. C and E run the Node D layout. Per-node fields in `etc/daemon.conf`: `node_id`, `custom_node_id`, `mac_addr`, `ip_addr` |
 | `fleetmon/` | Fleet monitor that runs on F (see below) |
