@@ -176,6 +176,15 @@ PY
     install -m 755 -o aes67-daemon -g root /tmp/status.json.new /etc/status.json
   fi
 else ok "/etc/status.json kept"; fi
+# TIC 16 (2026-12-20): the sink mutes a TIC block unless its LAST sample has arrived, so a 16-frame TIC gives late
+# packets 16 frames (0.33 ms) more time than 32. With bridge -D 46 the speaker timing equals TIC 32 at -D 62
+# (Node A trial: 1 mute/h vs 13-20). Existing nodes keep their daemon.conf, so set just this key; the bridge -D
+# and the TIC must change together (restart aes67-daemon, then aes67-bridge).
+TIC=$(python3 -c 'import json;print(json.load(open("/etc/daemon.conf")).get("tic_frame_size_at_1fs"))' 2>/dev/null)
+if [ -f /etc/daemon.conf ] && [ "$TIC" != 16 ]; then
+  chg "daemon.conf tic_frame_size_at_1fs $TIC -> 16 (restart aes67-daemon + aes67-bridge)"
+  [ $DRY = 0 ] && { cp -a /etc/daemon.conf /etc/daemon.conf.bak-tic$TIC; sed -i -E 's/("tic_frame_size_at_1fs": )[0-9]+/\116/' /etc/daemon.conf; }
+elif [ -f /etc/daemon.conf ]; then ok "daemon.conf TIC 16"; fi
 
 say "== RAVENNA driver (DKMS merging-ravenna-alsa/$DRV_VER)"
 DK=/usr/sbin/dkms
@@ -208,6 +217,13 @@ else
       && install -m 755 $BS/aes67-bridge /usr/local/bin/aes67-bridge || bad "bridge build failed, see /tmp/provision-bridge.log"
   fi
 fi
+
+# A drop-in ExecStart overrides the unit's -D; warn when it differs from the fleet value in the unit file.
+WANT_D=$(grep -oE 'aes67-bridge -D [0-9]+' "$HERE/files/etc/systemd/system/aes67-bridge.service" | awk '{print $3}')
+for f in /etc/systemd/system/aes67-bridge.service.d/*.conf; do
+  [ -f "$f" ] || continue; D=$(grep -oE 'aes67-bridge -D [0-9]+' "$f" | awk '{print $3}')
+  [ -n "$D" ] && [ "$D" != "$WANT_D" ] && say "          WARN: $f sets -D $D, fleet is -D $WANT_D"
+done
 
 say "== fleet monitor access (F, read-only probe)"
 install_file "$REPO/fleetmon/fleetmon-probe.sh" /home/tonic/fleetmon-probe.sh 755 tonic:tonic
