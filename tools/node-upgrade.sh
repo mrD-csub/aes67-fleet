@@ -17,8 +17,8 @@ echo "== Verify"
 K=$(ls /lib/modules | grep -E "rpi-v8-rt$" | sort -V | tail -1)
 echo "Running: $R  Newest RT kernel: $K"
 /usr/sbin/dkms status | grep -E "rt" || true
-if [ -f /lib/modules/$K/updates/dkms/MergingRavennaALSA.ko.xz ] && /usr/sbin/dkms status | grep -q "2.4.p3, $K.*installed"; then
-  echo "RESULT: OK - RAVENNA 2.4.p3 built for $K."
+if [ -f /lib/modules/$K/updates/dkms/MergingRavennaALSA.ko.xz ] && /usr/sbin/dkms status | grep -q "2.4.p4, $K.*installed"; then
+  echo "RESULT: OK - RAVENNA 2.4.p4 built for $K."
 else
   echo "RESULT: FAIL - no RAVENNA module for $K. DO NOT REBOOT."; exit 2
 fi

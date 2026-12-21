@@ -22,7 +22,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 NAME=""; MAP=""; DELAY=48; HOSTN=""; KEEP_WIFI=0; APT_PROXY=1; FORCE_CFG=0; DRY=0
 APT_PROXY_URL="http://10.1.10.106:3142"
-DRV_VER=2.4.p3
+DRV_VER=2.4.p4
 while [ $# -gt 0 ]; do
   case "$1" in
     --name) NAME=$2; shift;; --map) MAP=$2; shift;; --delay) DELAY=$2; shift;;
@@ -235,7 +235,7 @@ else chg "authorize fleetmon key (restricted to the probe, from F only)"
 
 say "== services"
 run systemctl daemon-reload
-ENABLE="aes67-daemon aes67-bridge aes67-bridge-guard aes67-sink-guard aes67-sink-sync aes67-heartbeat aes67-ksoftirqd-rt aes67-ptp4l aes67-stack-reload.path cpufreq-performance"
+ENABLE="aes67-daemon aes67-bridge aes67-bridge-guard aes67-sink-guard aes67-sink-sync aes67-heartbeat aes67-ksoftirqd-rt aes67-ptp4l aes67-stack-reload.path cpufreq-performance aes67-mute-log"
 DISABLE="aes67-glitch-logger aes67-ptp-watchdog aes67-bridge-daily-restart.timer"
 for u in $ENABLE; do systemctl is-enabled $u >/dev/null 2>&1 && ok "enabled $u" || { chg "enable $u"; run systemctl enable $u >/dev/null 2>&1; }; done
 # aes67-phc-sync (PHC follows NTP) is replaced by aes67-ptp4l (PHC locked to the PTP GM, chrony follows it).

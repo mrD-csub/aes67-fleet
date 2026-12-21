@@ -1,0 +1,14 @@
+[Unit]
+Description=Log every sink mute from the RAVENNA driver's exact counters (driver patch 0004)
+After=aes67-daemon.service
+
+[Service]
+ExecStart=/usr/bin/python3 -I /usr/local/bin/aes67-mute-log.py
+Restart=always
+RestartSec=5
+Nice=10
+# off the audio core and CPU0 (eth1 RX), like the other API/poller services
+CPUAffinity=3
+
+[Install]
+WantedBy=multi-user.target

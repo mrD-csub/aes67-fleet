@@ -1,0 +1,63 @@
+--- a/driver/module_interface.c
++++ b/driver/module_interface.c
+@@ -85,6 +85,19 @@
+ module_param(ptp_hw_ts_rejected, ulong, 0444);
+ MODULE_PARM_DESC(ptp_hw_ts_rejected, "Packets whose hardware timestamp was implausible (PHC not synced?)");
+ 
++/* Local patch 0004: exact sink mute counters. The sink status flags are sticky and cleared by every
++ * reader (/api/sink/status), so a poller misses mutes; these only ever count up. Counted where the
++ * driver zeroes a TIC block of the live input because its audio had not arrived (nic 0 does the job). */
++unsigned long sink_mute_events = 0;
++module_param(sink_mute_events, ulong, 0444);
++MODULE_PARM_DESC(sink_mute_events, "Sink mute events (runs of consecutive muted TIC blocks)");
++unsigned long sink_muted_blocks = 0;
++module_param(sink_muted_blocks, ulong, 0444);
++MODULE_PARM_DESC(sink_muted_blocks, "Sink TIC blocks muted because their audio arrived too late or not at all");
++unsigned long sink_mute_max_run = 0;
++module_param(sink_mute_max_run, ulong, 0444);
++MODULE_PARM_DESC(sink_mute_max_run, "Longest mute run, in TIC blocks");
++
+ static uint64_t rx_hw_time_mono_ns(struct sk_buff *skb)
+ {
+     ktime_t hw, mono;
+--- a/driver/RTP_audio_stream.c
++++ b/driver/RTP_audio_stream.c
+@@ -1034,6 +1034,10 @@
+ ////////////////////////////////////////////////////////////////////
+ 
+ //////////////////////////////////////////////////////////////
++/* patch 0004 counters, defined in module_interface.c */
++extern unsigned long sink_mute_events, sink_muted_blocks, sink_mute_max_run;
++
++//////////////////////////////////////////////////////////////
+ int IsLivesInMustBeMuted(TRTP_audio_stream* self)
+ {
+ 	// check if the audio for the current (i.e. at GlobalSAC()) frame was filled.
+@@ -1081,6 +1085,9 @@
+ 					MTAL_RtTraceEvent(RTTRACEEVENT_SINK_LIVE_MUTED + pEth_netfilter->nic_id, (PVOID)(RT_TRACE_EVENT_OCCURENCE), 0);
+ 
+ 					ui32Offset = pManager->get_live_in_jitter_buffer_offset(pManager->user, pManager->get_global_SAC(pManager->user));
++					sink_muted_blocks++;
++					if (self->m_ulLivesInDMCounter == 0)
++						sink_mute_events++;
+ 
+ 					if (self->m_ulLivesInDMCounter < pManager->get_live_in_jitter_buffer_length(pManager->user) / pManager->get_frame_size(pManager->user))
+ 					{
+@@ -1091,6 +1098,8 @@
+ 							MTAL_DP("sink %s: is muted at globalSAC = %llu (delta = %lld)\n", pRTP_stream_info->m_cName, pManager->get_global_SAC(pManager->user), delta);
+ 						}
+ 						self->m_ulLivesInDMCounter++;
++						if (self->m_ulLivesInDMCounter > sink_mute_max_run)
++							sink_mute_max_run = self->m_ulLivesInDMCounter;
+ 
+ 						for (us = 0; us < pRTP_stream_info->m_byNbOfChannels; us++)
+ 						{
+--- a/dkms.conf
++++ b/dkms.conf
+@@ -1,5 +1,5 @@
+ PACKAGE_NAME="merging-ravenna-alsa"
+-PACKAGE_VERSION="2.4.p3"
++PACKAGE_VERSION="2.4.p4"
+ MAKE[0]="make -C driver KERNELRELEASE=${kernelver}"
+ CLEAN="make -C driver clean"
+ BUILT_MODULE_NAME[0]="MergingRavennaALSA"
