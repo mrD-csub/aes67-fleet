@@ -18,6 +18,7 @@ import argparse
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 
 def log(msg):
@@ -40,6 +41,25 @@ def sdp_key(sdp):
 def sdp_equal(a, b):
     return sdp_lines(a) == sdp_lines(b)
 
+def sdp_complete(sdp):
+    """True if the SDP can actually be played: an audio port, its rtpmap and an address.
+
+    The VAD sometimes announces a truncated SDP (2026-12-21: no m=/rtpmap). The daemon
+    answers 400 to that and drops the running sink, so it must never be applied."""
+    port = payloads = None
+    maps, conn = set(), False
+    for l in sdp_lines(sdp):
+        if l.startswith("m="):
+            parts = l[2:].split()
+            if len(parts) >= 4 and parts[0] == "audio" and port is None:
+                port, payloads = parts[1].split("/")[0], parts[3:]
+        elif l.startswith("a=rtpmap:"):
+            maps.add(l[len("a=rtpmap:"):].split(" ")[0])
+        elif l.startswith("c=IN "):
+            conn = True
+    return bool(conn and port and port.isdigit() and int(port) > 0
+                and any(pt in maps for pt in payloads))
+
 def plan_updates(sinks, sources):
     """Return [(sink, new_sdp, old_summary, new_summary)] for sinks needing update."""
     updates = []
@@ -47,7 +67,8 @@ def plan_updates(sinks, sources):
         key = sdp_key(sink.get("sdp", ""))
         if not key[0] or not key[1]:
             continue
-        matches = [s for s in sources if sdp_key(s.get("sdp", "")) == key]
+        matches = [s for s in sources if sdp_key(s.get("sdp", "")) == key
+                   and sdp_complete(s["sdp"])]
         if not matches:
             continue
         # Most recently seen announcement wins: last_seen is seconds SINCE last seen, so smallest
@@ -74,18 +95,47 @@ def api(base, path, body=None):
         data = r.read()
         return json.loads(data) if data.strip() else None
 
+BODY_KEYS = ("name", "io", "delay", "use_sdp", "source", "ignore_refclk_gmid", "map")
+RETRY_REJECTED_S = 60  # each rejected update drops audio briefly, so don't retry every poll
+rejected = {}  # sink id -> (sdp the daemon refused, time.monotonic() of the refusal)
+pending_restore = {}  # sink id -> last good body, kept until the daemon accepts it
+
+def restore_sinks(base, sinks):
+    """Put back sinks that a rejected update removed. Raises if the daemon still refuses."""
+    present = {s["id"] for s in sinks}
+    for sid in list(pending_restore):
+        if sid not in present:
+            api(base, f"/api/sink/{sid}", pending_restore[sid])
+            log(f"  sink {sid} restored to its previous settings")
+        del pending_restore[sid]
+
 def sync_once(base, dry_run, reload_request=None):
     sinks = api(base, "/api/sinks").get("sinks", [])
+    if pending_restore and not dry_run:
+        restore_sinks(base, sinks)
+        sinks = api(base, "/api/sinks").get("sinks", [])
     sources = api(base, "/api/browse/sources/all").get("remote_sources", [])
     for sink, new_sdp, old, new in plan_updates(sinks, sources):
+        bad = rejected.get(sink["id"])
+        if bad and bad[0] == new_sdp and time.monotonic() - bad[1] < RETRY_REJECTED_S:
+            continue
         log(f"sink {sink['id']} '{sink['name']}': source changed\n  was: {old}\n  now: {new}")
         if dry_run:
             log("  (dry run, not applied)")
             continue
-        body = {k: sink[k] for k in ("name", "io", "delay", "use_sdp", "source",
-                                      "ignore_refclk_gmid", "map")}
+        body = {k: sink[k] for k in BODY_KEYS}
         body["sdp"] = new_sdp
-        api(base, f"/api/sink/{sink['id']}", body)
+        # Set before the PUT so a timeout is covered too (checked on the next poll)
+        pending_restore[sink["id"]] = dict(body, sdp=sink["sdp"])
+        try:
+            api(base, f"/api/sink/{sink['id']}", body)
+        except urllib.error.HTTPError as e:
+            log(f"  update of sink {sink['id']} rejected ({e}); restoring the previous settings")
+            rejected[sink["id"]] = (new_sdp, time.monotonic())
+            restore_sinks(base, api(base, "/api/sinks").get("sinks", []))
+            continue
+        pending_restore.pop(sink["id"], None)
+        rejected.pop(sink["id"], None)
         log(f"  sink {sink['id']} updated")
         if reload_request:
             with open(reload_request, "w") as f:
